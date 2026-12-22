@@ -160,7 +160,8 @@ export class GameEngine {
       if (bbPlayer.chips === 0) bbPlayer.status = 'all-in';
     }
 
-    this.state.minRaise = this.state.bigBlind * 2;
+    // minRaise 记录“最小加注增量”，翻牌前为一个大盲
+    this.state.minRaise = this.state.bigBlind;
     this.state.lastRaise = this.state.bigBlind;
   }
 
@@ -210,14 +211,15 @@ export class GameEngine {
         }
         break;
 
-      case 'call':
+      case 'call': {
         const callAmount = Math.min(this.getMaxBet() - player.bet, player.chips);
         player.chips -= callAmount;
         player.bet += callAmount;
         if (player.chips === 0) player.status = 'all-in';
         break;
+      }
 
-      case 'raise':
+      case 'raise': {
         // 检查加注次数限制
         if (this.raiseCountThisRound >= this.MAX_RAISES_PER_ROUND) {
           console.warn('[GameEngine] Max raises reached this round, converting to call');
@@ -228,38 +230,63 @@ export class GameEngine {
           if (player.chips === 0) player.status = 'all-in';
           break;
         }
-        
-        const raiseAmount = Math.min(action.amount, player.chips);
-        if (raiseAmount < this.state.minRaise && player.chips > this.state.minRaise) {
-          console.error('[GameEngine] Raise amount too small');
-          return false;
+
+        const maxBetBeforeRaise = this.getMaxBet();
+        const amountToCall = maxBetBeforeRaise - player.bet;
+
+        // 投入额没有超过跟注额时，等同于跟注，不构成加注，也不重开本轮行动权
+        if (action.amount <= amountToCall) {
+          const callAmount = Math.min(amountToCall, player.chips);
+          player.chips -= callAmount;
+          player.bet += callAmount;
+          if (player.chips === 0) player.status = 'all-in';
+          break;
         }
+
+        // 加注至少要抬高一个最小加注增量；筹码不足时以全下为准
+        const minRaiseTotal = amountToCall + this.state.minRaise;
+        const raiseAmount = Math.min(
+          Math.max(action.amount, Math.min(minRaiseTotal, player.chips)),
+          player.chips
+        );
+
         player.chips -= raiseAmount;
         player.bet += raiseAmount;
-        this.state.lastRaise = raiseAmount - (this.getMaxBet() - player.bet + raiseAmount);
-        this.state.minRaise = this.getMaxBet();
         if (player.chips === 0) player.status = 'all-in';
-        
+
+        const raiseIncrement = player.bet - maxBetBeforeRaise;
+
+        // 只有完整加注（抬高额达到最小加注增量）才重开其他玩家的行动权，
+        // 筹码不足形成的短码全下不重开，已行动过的玩家只能跟注或弃牌
+        if (raiseIncrement >= this.state.minRaise) {
+          this.state.lastRaise = raiseIncrement;
+          this.state.minRaise = raiseIncrement;
+
+          this.state.players.forEach(p => {
+            if (p.id !== player.id && (p.status === 'active' || p.status === 'waiting')) {
+              p.hasActed = false;
+            }
+          });
+        }
+
         // 增加加注计数
         this.raiseCountThisRound++;
-        
-        // 关键修复：重置其他活跃玩家的hasActed，因为有人加注了，他们需要重新决策
-        this.state.players.forEach(p => {
-          if (p.id !== player.id && (p.status === 'active' || p.status === 'waiting')) {
-            p.hasActed = false;
-          }
-        });
         break;
+      }
 
-      case 'all-in':
-        const allInAmount = player.chips;
+      case 'all-in': {
         const oldMaxBet = this.getMaxBet();
+        const allInAmount = player.chips;
         player.bet += allInAmount;
         player.chips = 0;
         player.status = 'all-in';
-        
-        // 如果all-in金额超过了当前最大下注，相当于加注，需要重置其他玩家的hasActed
-        if (player.bet > oldMaxBet) {
+
+        const allInIncrement = player.bet - oldMaxBet;
+        // 只有达到最小加注增量的全下才算加注，才重开其他玩家的行动权
+        if (allInIncrement >= this.state.minRaise) {
+          this.state.lastRaise = allInIncrement;
+          this.state.minRaise = allInIncrement;
+
           this.state.players.forEach(p => {
             if (p.id !== player.id && (p.status === 'active' || p.status === 'waiting')) {
               p.hasActed = false;
@@ -267,6 +294,7 @@ export class GameEngine {
           });
         }
         break;
+      }
     }
 
     // 记录出牌步骤（供时序标记、动作播报与时间轴回溯使用）

@@ -12,36 +12,37 @@ interface ActionPanelProps {
   onAction: (action: ActionType, amount?: number) => void;
 }
 
-// 收敛加注额到引擎可接受的区间：不低于最小加注（筹码不足时以剩余筹码为准），不超过剩余筹码
-function clampRaiseAmount(value: number, minRaise: number, chips: number) {
-  const lowerBound = Math.min(minRaise, chips);
+// 收敛加注额到引擎可接受的区间：不低于最小加注（加注到至少比当前最大下注高一个增量），不超过剩余筹码
+function clampRaiseAmount(value: number, minTotal: number, chips: number) {
+  const lowerBound = Math.min(minTotal, chips);
   return Math.min(Math.max(Math.round(value), lowerBound), chips);
 }
 
 export function ActionPanel({ player, availableActions, minRaise, maxBet, potSize, onAction }: ActionPanelProps) {
   const callAmount = Math.max(maxBet - player.bet, 0);
-  const minRaiseBound = Math.min(minRaise, player.chips);
+  // minRaise 是最小加注增量，先跟注再抬高一个增量，才算一次合法加注
+  const minRaiseBound = Math.min(callAmount + minRaise, player.chips);
 
-  const [raiseAmount, setRaiseAmount] = useState(() => clampRaiseAmount(minRaise, minRaise, player.chips));
+  const [raiseAmount, setRaiseAmount] = useState(() => clampRaiseAmount(minRaiseBound, minRaiseBound, player.chips));
   const [showRaiseSlider, setShowRaiseSlider] = useState(false);
 
   // 最小加注额或筹码变化（例如翻牌前后、上一轮下注后）时，把当前金额收敛回合法区间
   useEffect(() => {
-    setRaiseAmount(prev => clampRaiseAmount(prev, minRaise, player.chips));
-  }, [minRaise, player.chips]);
+    setRaiseAmount(prev => clampRaiseAmount(prev, minRaiseBound, player.chips));
+  }, [minRaiseBound, player.chips]);
 
   // 底池加注金额 = 跟注额 + 跟注后的底池（半池则取其中一半）
   const potAfterCall = potSize + callAmount;
   const quickAmounts = useMemo(() => [
-    { label: '最小', value: clampRaiseAmount(minRaise, minRaise, player.chips) },
-    { label: '1/2池', value: clampRaiseAmount(callAmount + potAfterCall / 2, minRaise, player.chips) },
-    { label: '满池', value: clampRaiseAmount(callAmount + potAfterCall, minRaise, player.chips) },
+    { label: '最小', value: clampRaiseAmount(minRaiseBound, minRaiseBound, player.chips) },
+    { label: '1/2池', value: clampRaiseAmount(callAmount + potAfterCall / 2, minRaiseBound, player.chips) },
+    { label: '满池', value: clampRaiseAmount(callAmount + potAfterCall, minRaiseBound, player.chips) },
     { label: 'All-in', value: player.chips },
-  ], [minRaise, callAmount, potAfterCall, player.chips]);
+  ], [minRaiseBound, callAmount, potAfterCall, player.chips]);
 
   const handleAction = (action: ActionType) => {
     if (action === 'raise') {
-      setRaiseAmount(prev => clampRaiseAmount(prev, minRaise, player.chips));
+      setRaiseAmount(prev => clampRaiseAmount(prev, minRaiseBound, player.chips));
       setShowRaiseSlider(true);
     } else {
       onAction(action, action === 'call' ? callAmount : 0);
@@ -49,7 +50,7 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
   };
 
   const handleRaise = () => {
-    onAction('raise', clampRaiseAmount(raiseAmount, minRaise, player.chips));
+    onAction('raise', clampRaiseAmount(raiseAmount, minRaiseBound, player.chips));
     setShowRaiseSlider(false);
   };
 
@@ -169,7 +170,7 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
                 max={Math.max(player.chips, minRaiseBound)}
                 step={1}
                 value={raiseAmount}
-                onChange={(e) => setRaiseAmount(clampRaiseAmount(parseInt(e.target.value), minRaise, player.chips))}
+                onChange={(e) => setRaiseAmount(clampRaiseAmount(parseInt(e.target.value), minRaiseBound, player.chips))}
                 className="w-full h-2 bg-background-dark rounded-lg appearance-none cursor-pointer accent-warning"
               />
               
