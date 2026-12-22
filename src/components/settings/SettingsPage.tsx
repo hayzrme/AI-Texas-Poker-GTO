@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG } from '../../constants';
 import { useGameStore } from '../../stores/gameStore';
 import { db } from '../../services/database';
 import { StatsService } from '../../services/statsService';
+import { VisualSettingsPanel } from './VisualSettingsPanel';
 
 interface SettingsPageProps {
   onBack: () => void;
@@ -226,6 +227,26 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                 <li>• 专家: AI高度遵循GTO策略</li>
               </ul>
             </div>
+          </motion.div>
+
+          {/* 对局展示与节奏 */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.15 }}
+            className="bg-gradient-to-br from-background-dark to-background rounded-xl border border-white/10 p-6"
+          >
+            <div className="flex items-center gap-3 mb-6">
+              <span className="text-2xl">🎬</span>
+              <div>
+                <h2 className="text-xl font-bold">对局展示与节奏</h2>
+                <p className="text-xs text-text-muted mt-0.5">
+                  控制出牌播报、时间轴回溯与摊牌推导的呈现方式
+                </p>
+              </div>
+            </div>
+
+            <VisualSettingsPanel />
           </motion.div>
 
           {/* 数据管理 */}

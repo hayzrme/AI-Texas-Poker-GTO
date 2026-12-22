@@ -1,4 +1,4 @@
-import { GameState, Player, Card, GamePhase, PlayerAction, ActionType, Pot, GameConfig, HandHistory } from '../../types';
+import { GameState, Player, Card, GamePhase, PlayerAction, ActionType, Pot, GameConfig, HandHistory, ActionLogEntry } from '../../types';
 import { createDeck, shuffleDeck, dealCards } from '../../utils/deck';
 import { evaluateHand, compareHands } from '../../utils/handEvaluator';
 import { assignRandomStyle } from '../../types/aiStyle';
@@ -12,6 +12,7 @@ export class GameEngine {
   }> = [];
   private raiseCountThisRound: number = 0; // 当前回合的加注次数
   private readonly MAX_RAISES_PER_ROUND = 4; // 每轮最多允许4次加注
+  private actionSeq: number = 0; // 本手牌的行动序号
 
   constructor(config: GameConfig) {
     this.state = this.initializeGame(config);
@@ -64,6 +65,7 @@ export class GameEngine {
       lastRaise: config.bigBlind,
       deck: shuffleDeck(createDeck()),
       history: [],
+      actionLog: [],
     };
   }
 
@@ -74,6 +76,8 @@ export class GameEngine {
     // 重置当前手牌的行动记录和加注计数
     this.currentHandActions = [];
     this.raiseCountThisRound = 0;
+    this.actionSeq = 0;
+    this.state.actionLog = [];
     
     const deck = shuffleDeck(createDeck());
     
@@ -192,6 +196,8 @@ export class GameEngine {
     // 标记玩家已行动（关键修复）
     player.hasActed = true;
 
+    const betBefore = player.bet;
+
     switch (action.type) {
       case 'fold':
         player.status = 'folded';
@@ -262,6 +268,24 @@ export class GameEngine {
         }
         break;
     }
+
+    // 记录出牌步骤（供时序标记、动作播报与时间轴回溯使用）
+    const potNow = this.state.pots.reduce((sum, pot) => sum + pot.amount, 0)
+      + this.state.players.reduce((sum, p) => sum + p.bet, 0);
+    const logEntry: ActionLogEntry = {
+      seq: ++this.actionSeq,
+      playerId: player.id,
+      playerName: player.name,
+      playerType: player.type,
+      type: action.type,
+      amount: player.bet - betBefore,
+      phase: this.state.phase,
+      betAfter: player.bet,
+      chipsAfter: player.chips,
+      potAfter: potNow,
+      timestamp: action.timestamp || Date.now(),
+    };
+    this.state.actionLog.push(logEntry);
 
     console.log('[GameEngine] Action executed, moving to next player');
     this.moveToNextPlayer();
@@ -563,6 +587,7 @@ export class GameEngine {
         cards: [...p.cards]
       })),
       board: [...this.state.board],
+      actionLog: this.state.actionLog.map(entry => ({ ...entry })),
       pots: this.state.pots.map(pot => ({
         ...pot,
         eligiblePlayers: [...pot.eligiblePlayers]

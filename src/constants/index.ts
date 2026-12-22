@@ -1,4 +1,4 @@
-import { Suit, Rank } from '../types';
+import { Suit, Rank, GamePhase } from '../types';
 
 // 花色常量
 export const SUITS: Suit[] = ['hearts', 'diamonds', 'clubs', 'spades'];
@@ -98,3 +98,18 @@ export const ACTION_NAMES = {
   raise: '加注',
   'all-in': '全下'
 };
+
+// 阶段名称映射
+export const PHASE_NAMES: Record<GamePhase, string> = {
+  preflop: '翻牌前',
+  flop: '翻牌',
+  turn: '转牌',
+  river: '河牌',
+  showdown: '摊牌'
+};
+
+// AI 行动间隔可选范围（毫秒）
+export const AI_ACTION_DELAY_RANGE = { min: 200, max: 3000, step: 100 };
+
+// 摊牌演示单步停留时长可选范围（毫秒），下限保证可读性
+export const SHOWDOWN_STEP_RANGE = { min: 1500, max: 5000, step: 250 };

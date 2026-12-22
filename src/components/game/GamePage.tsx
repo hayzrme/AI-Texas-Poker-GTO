@@ -4,9 +4,12 @@ import { useGameStore } from '../../stores/gameStore';
 import { PokerTable } from './PokerTable';
 import { ActionPanel } from './ActionPanel';
 import { GTOAssistant } from './GTOAssistant';
+import { ActionTimeline } from './ActionTimeline';
+import { ShowdownExplainer } from './ShowdownExplainer';
+import { VisualSettingsPanel } from '../settings/VisualSettingsPanel';
 import { AIEngine } from '../../engine/ai/AIEngine';
 import { PlayerAction } from '../../types';
-import { DEFAULT_AI_SPEED } from '../../constants';
+import { useVisualSettingsStore } from '../../stores/visualSettingsStore';
 
 interface GamePageProps {
   onBack?: () => void;
@@ -16,10 +19,22 @@ export function GamePage({ onBack }: GamePageProps) {
   // 强制刷新标记
   const { gameState, engine, startNewHand, executePlayerAction, isGameStarted: storeGameStarted } = useGameStore();
   const [showGTOAssistant, setShowGTOAssistant] = useState(true);
+  const [showQuickSettings, setShowQuickSettings] = useState(false);
+  const [showdownTableRevealed, setShowdownTableRevealed] = useState(false);
+  const [showdownDismissed, setShowdownDismissed] = useState(false);
+  const [aiThinkingPlayerId, setAiThinkingPlayerId] = useState<string | null>(null);
   const [localGameStarted, setLocalGameStarted] = useState(false);
   const processingRef = useRef(false);
   const gameStateRef = useRef(gameState);
   const executeActionRef = useRef(executePlayerAction);
+  const {
+    enableActionTrace,
+    enableTimeline,
+    aiActionDelay,
+    enableShowdownWalkthrough,
+    showdownStepDuration,
+    enableBoardReveal,
+  } = useVisualSettingsStore();
 
   // 直接从 gameState 获取当前玩家
   const currentPlayer = gameState ? gameState.players[gameState.currentPlayerIndex] : null;
@@ -57,8 +72,17 @@ export function GamePage({ onBack }: GamePageProps) {
   useEffect(() => {
     if (gameState?.phase === 'showdown' && gameState.showdownResults) {
       processingRef.current = false;
+      setAiThinkingPlayerId(null);
     }
   }, [gameState?.phase, gameState?.showdownResults]);
+
+  // 离开摊牌阶段时重置演示状态，保证下一局从零开始
+  useEffect(() => {
+    if (gameState?.phase !== 'showdown') {
+      setShowdownTableRevealed(false);
+      setShowdownDismissed(false);
+    }
+  }, [gameState?.phase]);
 
   // 处理AI玩家的回合
   useEffect(() => {
@@ -96,15 +120,17 @@ export function GamePage({ onBack }: GamePageProps) {
     if (currentPlayer.type === 'ai' && !processingRef.current) {
       console.log('[GamePage] Starting AI processing for:', currentPlayer.name);
       processingRef.current = true;
-      
+      setAiThinkingPlayerId(currentPlayer.id);
+
       const timer = setTimeout(() => {
         const latestGameState = gameStateRef.current;
         const latestExecuteAction = executeActionRef.current;
-        
+
         // 再次检查状态
         if (!latestGameState || latestGameState.phase === 'showdown') {
           console.log('[GamePage] AI processing cancelled - showdown or no state');
           processingRef.current = false;
+          setAiThinkingPlayerId(null);
           return;
         }
 
@@ -114,37 +140,40 @@ export function GamePage({ onBack }: GamePageProps) {
           status: currentPlayer.status,
           type: currentPlayer.type
         });
-        
+
         AIEngine.processAITurns(latestGameState, (playerId, decision) => {
           console.log('[GamePage] AI decision received:', { playerId, decision });
-          
+
           // 执行 AI 决策
           latestExecuteAction(playerId, {
             type: decision.action,
             amount: decision.amount,
             timestamp: Date.now()
           });
-          
+
           // 无论成功或失败，都重置处理标志，防止卡住
           // 注意：如果失败，GameEngine 会保持状态不变，下次 Effect 会重新触发
           processingRef.current = false;
+          setAiThinkingPlayerId(null);
         });
-      }, DEFAULT_AI_SPEED);
+      }, aiActionDelay);
 
       return () => {
         clearTimeout(timer);
         // 如果组件卸载或依赖变化导致清理，必须重置处理状态，
         // 否则下一次 effect 执行时会误以为还在处理中
         processingRef.current = false;
+        setAiThinkingPlayerId(null);
       };
     } else if (currentPlayer.type === 'human') {
       console.log('[GamePage] Human player turn:', currentPlayer.name);
       processingRef.current = false;
+      setAiThinkingPlayerId(null);
     }
   // 只在轮到谁行动/阶段变化时调度 AI；gameState 每次 getState 都是新对象，
   // 放进依赖会让 AI 回合重复调度，因此这里刻意只监听这两个字段
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.currentPlayerIndex, gameState?.phase]);
+  }, [gameState?.currentPlayerIndex, gameState?.phase, aiActionDelay]);
 
   const humanPlayer = gameState?.players.find(p => p.type === 'human');
 
@@ -199,10 +228,21 @@ export function GamePage({ onBack }: GamePageProps) {
 
   const handleContinue = () => {
     processingRef.current = false; // 重置AI状态
+    setAiThinkingPlayerId(null);
+    setShowdownTableRevealed(false);
+    setShowdownDismissed(false);
     startNewHand();
   };
 
-  const isShowdown = gameState.phase === 'showdown' && gameState.showdownResults;
+  const showdownResults = gameState.showdownResults;
+  const isShowdown = gameState.phase === 'showdown' && !!showdownResults;
+  // 关闭分步演示时，或演示推进到牌桌公开阶段时，直接展示全部牌
+  const showdownTableRevealedFinal = !enableShowdownWalkthrough || showdownTableRevealed;
+  const showShowdownExplainer =
+    isShowdown && enableShowdownWalkthrough && !showdownDismissed && !!showdownResults?.length;
+  const latestAction = gameState.actionLog.length > 0
+    ? gameState.actionLog[gameState.actionLog.length - 1]
+    : null;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background-darker via-background-dark to-background">
@@ -221,19 +261,54 @@ export function GamePage({ onBack }: GamePageProps) {
             <div className="text-sm text-text-muted">
               小盲/大盲: <span className="text-warning font-semibold">${gameState.smallBlind}/${gameState.bigBlind}</span>
             </div>
-            <button className="p-2 hover:bg-white/10 rounded-lg transition-colors text-xl">
+            <button
+              onClick={() => setShowQuickSettings(value => !value)}
+              className="p-2 hover:bg-white/10 rounded-lg transition-colors text-xl"
+              title="展示节奏设置"
+            >
               ⚙️
             </button>
           </div>
         </div>
       </header>
 
+      {/* 对局内快捷设置：展示节奏 */}
+      <AnimatePresence>
+        {showQuickSettings && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.2 }}
+            className="fixed right-4 top-16 z-[70] w-80 max-h-[72vh] overflow-y-auto bg-background-dark/95 backdrop-blur-md border border-white/10 rounded-xl shadow-2xl p-5"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-white">展示节奏</h3>
+              <button
+                onClick={() => setShowQuickSettings(false)}
+                className="text-text-muted hover:text-white transition-colors text-sm"
+              >
+                ✕
+              </button>
+            </div>
+            <VisualSettingsPanel />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* 主游戏区域 */}
       <main className="pt-16 pb-32 px-4 flex items-center justify-center min-h-screen">
         <div className="w-full max-w-7xl flex gap-6">
           {/* 扑克桌 */}
           <div className="flex-1">
-            <PokerTable gameState={gameState} />
+            <PokerTable
+              gameState={gameState}
+              latestAction={latestAction}
+              revealShowdownCards={showdownTableRevealedFinal}
+              enableActionTrace={enableActionTrace}
+              enableBoardReveal={enableBoardReveal}
+              aiThinkingPlayerId={aiThinkingPlayerId}
+            />
           </div>
 
           {/* GTO助手侧边栏 */}
@@ -273,8 +348,11 @@ export function GamePage({ onBack }: GamePageProps) {
         {showGTOAssistant ? '隐藏助手' : '显示助手'}
       </button>
 
+      {/* 出牌时间轴（可回溯每一步行动） */}
+      {enableTimeline && <ActionTimeline entries={gameState.actionLog} />}
+
       {/* 结算后的继续按钮 */}
-      {isShowdown && (
+      {isShowdown && showdownTableRevealedFinal && (
         <motion.button
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -285,6 +363,21 @@ export function GamePage({ onBack }: GamePageProps) {
         >
           继续下一局 →
         </motion.button>
+      )}
+
+      {/* 摊牌结果分步推导演示 */}
+      {showShowdownExplainer && showdownResults && (
+        <ShowdownExplainer
+          results={showdownResults}
+          board={gameState.board}
+          stepDuration={showdownStepDuration}
+          onRevealTable={() => setShowdownTableRevealed(true)}
+          onClose={() => {
+            setShowdownTableRevealed(true);
+            setShowdownDismissed(true);
+          }}
+          onNextHand={handleContinue}
+        />
       )}
     </div>
   );

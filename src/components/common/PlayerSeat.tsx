@@ -8,9 +8,18 @@ interface PlayerSeatProps {
   isCurrentPlayer?: boolean;
   showCards?: boolean;
   position: { x: number; y: number };
+  actionSeq?: number;      // 该玩家最近一次行动在本手牌中的序号
+  isThinking?: boolean;    // AI 正在决策（行动延迟期间）
 }
 
-export function PlayerSeat({ player, isCurrentPlayer = false, showCards = false, position }: PlayerSeatProps) {
+export function PlayerSeat({
+  player,
+  isCurrentPlayer = false,
+  showCards = false,
+  position,
+  actionSeq,
+  isThinking = false,
+}: PlayerSeatProps) {
   const isActive = player.status === 'active' || player.status === 'waiting';
   const isFolded = player.status === 'folded';
   const isAllIn = player.status === 'all-in';
@@ -61,6 +70,17 @@ export function PlayerSeat({ player, isCurrentPlayer = false, showCards = false,
             </div>
           )}
 
+          {/* 时序标记：该玩家最近一次行动序号 */}
+          {typeof actionSeq === 'number' && (
+            <motion.div
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="absolute -top-2 -left-2 px-1.5 py-0.5 rounded-full bg-black/80 border border-primary/40 text-[10px] font-mono font-bold text-primary"
+            >
+              #{actionSeq}
+            </motion.div>
+          )}
+
           {/* 玩家头像 */}
           <div className="flex items-center gap-2 mb-2">
             <div className={`w-10 h-10 rounded-full bg-gradient-to-br ${
@@ -82,6 +102,13 @@ export function PlayerSeat({ player, isCurrentPlayer = false, showCards = false,
                 <span className="text-warning">🪙</span>
                 <span>{player.chips}</span>
               </div>
+              {/* AI 决策中提示：让行动延迟有明确反馈 */}
+              {isThinking && (
+                <div className="flex items-center gap-1 text-[10px] text-primary/90 mt-0.5">
+                  <span className="w-1 h-1 rounded-full bg-primary animate-ping" />
+                  思考中…
+                </div>
+              )}
             </div>
           </div>
 

@@ -29,6 +29,21 @@ export interface PlayerAction {
 // 游戏阶段
 export type GamePhase = 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
 
+// 出牌步骤记录（用于时序标记、动作播报与时间轴回溯）
+export interface ActionLogEntry {
+  seq: number;            // 本手牌内的行动序号，从 1 开始
+  playerId: string;
+  playerName: string;
+  playerType: PlayerType;
+  type: ActionType;
+  amount: number;         // 本次实际投入的筹码
+  phase: GamePhase;       // 行动发生时所在阶段
+  betAfter: number;       // 行动后的本轮下注
+  chipsAfter: number;     // 行动后的剩余筹码
+  potAfter: number;       // 行动后的底池总额
+  timestamp: number;
+}
+
 // 玩家状态
 export type PlayerStatus = 'waiting' | 'active' | 'folded' | 'all-in' | 'out';
 
@@ -91,6 +106,7 @@ export interface GameState {
   lastRaise: number;
   deck: Card[];
   history: HandHistory[];
+  actionLog: ActionLogEntry[];
   showdownResults?: ShowdownResult[];
 }
 

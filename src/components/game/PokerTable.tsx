@@ -1,13 +1,28 @@
-import { motion } from 'framer-motion';
-import { GameState } from '../../types';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ActionLogEntry, GameState } from '../../types';
+import { ACTION_NAMES, PHASE_NAMES } from '../../constants';
 import { PlayerSeat } from '../common/PlayerSeat';
 import { PokerCard } from '../common/PokerCard';
 
 interface PokerTableProps {
   gameState: GameState;
+  latestAction?: ActionLogEntry | null;
+  revealShowdownCards?: boolean;     // 是否公开摊牌底牌（分步演示期间保持不公开）
+  enableActionTrace?: boolean;       // 动作播报与时序标记
+  enableBoardReveal?: boolean;       // 公共牌逐张翻开动画
+  aiThinkingPlayerId?: string | null;
 }
 
-export function PokerTable({ gameState }: PokerTableProps) {
+const STREET_TAGS = ['翻1', '翻2', '翻3', '转', '河'];
+
+export function PokerTable({
+  gameState,
+  latestAction = null,
+  revealShowdownCards = true,
+  enableActionTrace = true,
+  enableBoardReveal = true,
+  aiThinkingPlayerId = null,
+}: PokerTableProps) {
   const { players, board, pots, phase } = gameState;
 
   // 计算玩家座位位置（椭圆排列）
@@ -24,6 +39,17 @@ export function PokerTable({ gameState }: PokerTableProps) {
   const potAmount = pots.reduce((sum, pot) => sum + pot.amount, 0);
   const currentBets = players.reduce((sum, p) => sum + p.bet, 0);
   const totalPot = potAmount + currentBets;
+
+  const showdownRevealed = phase === 'showdown' && !!gameState.showdownResults && revealShowdownCards;
+
+  // 每位玩家最近一次行动序号，用于座位上的时序标记
+  const lastSeqByPlayer = (() => {
+    const map: Record<string, number> = {};
+    gameState.actionLog.forEach(entry => {
+      map[entry.playerId] = entry.seq;
+    });
+    return map;
+  })();
 
   return (
     <div className="relative w-full h-full flex items-center justify-center">
@@ -48,9 +74,9 @@ export function PokerTable({ gameState }: PokerTableProps) {
 
           {/* 中央区域 - 公共牌和底池 */}
           <div className="absolute top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-3">
-            
+
             {/* 摊牌阶段：显示结算面板（替代底池信息） */}
-            {phase === 'showdown' && gameState.showdownResults ? (
+            {showdownRevealed ? (
               <motion.div
                 initial={{ scale: 0.9, opacity: 0, y: -20 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -59,9 +85,9 @@ export function PokerTable({ gameState }: PokerTableProps) {
               >
                 {/* 获胜信息 */}
                 {(() => {
-                  const winners = gameState.showdownResults.filter(r => r.isWinner);
+                  const winners = gameState.showdownResults!.filter(r => r.isWinner);
                   const totalWinnings = winners.reduce((sum, w) => sum + w.winAmount, 0);
-                  
+
                   return (
                     <div className="flex items-center gap-3 pr-4 border-r border-white/10">
                       <div className="text-2xl">🏆</div>
@@ -79,8 +105,8 @@ export function PokerTable({ gameState }: PokerTableProps) {
 
                 {/* 玩家收益列表 */}
                 <div className="flex gap-2">
-                  {gameState.showdownResults.map((result, index) => (
-                    <div 
+                  {gameState.showdownResults!.map((result) => (
+                    <div
                       key={result.player.id}
                       className={`flex flex-col items-center px-2 py-1 rounded bg-white/5 min-w-[60px] ${
                         result.isWinner ? 'ring-1 ring-yellow-500/50 bg-yellow-500/10' : ''
@@ -122,12 +148,21 @@ export function PokerTable({ gameState }: PokerTableProps) {
               >
                 {board.map((card, index) => (
                   <motion.div
-                    key={index}
+                    key={`${card.rank}-${card.suit}-${index}`}
                     initial={{ rotateY: 180, opacity: 0 }}
                     animate={{ rotateY: 0, opacity: 1 }}
-                    transition={{ delay: 0.2 + index * 0.1, duration: 0.4 }}
+                    transition={{
+                      delay: enableBoardReveal ? 0.15 + index * 0.12 : 0,
+                      duration: enableBoardReveal ? 0.45 : 0.15,
+                    }}
+                    className="relative"
                   >
                     <PokerCard card={card} size="large" />
+                    {enableActionTrace && (
+                      <span className="absolute -top-2 -left-2 px-1.5 py-0.5 rounded-full bg-black/80 border border-white/20 text-[9px] font-semibold text-gray-300">
+                        {STREET_TAGS[index] ?? index + 1}
+                      </span>
+                    )}
                   </motion.div>
                 ))}
               </motion.div>
@@ -145,6 +180,36 @@ export function PokerTable({ gameState }: PokerTableProps) {
                 {phase === 'river' && 'RIVER'}
               </motion.div>
             )}
+
+            {/* 行动播报：带时序编号的最新动作 */}
+            {enableActionTrace && latestAction && (
+              <div className="h-7 flex items-center">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.div
+                    key={latestAction.seq}
+                    initial={{ opacity: 0, y: 10, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                    className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/70 border border-white/15 shadow-lg whitespace-nowrap"
+                  >
+                    <span className="text-[10px] font-mono font-bold text-primary">
+                      #{latestAction.seq}
+                    </span>
+                    <span className="text-[10px] text-gray-400">
+                      {PHASE_NAMES[latestAction.phase]}
+                    </span>
+                    <span className="text-xs font-semibold text-white">
+                      {latestAction.playerName}
+                    </span>
+                    <span className="text-xs font-bold text-amber-300">
+                      {ACTION_NAMES[latestAction.type]}
+                      {latestAction.amount > 0 ? ` $${latestAction.amount}` : ''}
+                    </span>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            )}
           </div>
 
           {/* 玩家座位 */}
@@ -158,8 +223,10 @@ export function PokerTable({ gameState }: PokerTableProps) {
                 key={player.id}
                 player={player}
                 isCurrentPlayer={isCurrentPlayer}
-                showCards={isHuman || phase === 'showdown'}
+                showCards={isHuman || showdownRevealed}
                 position={position}
+                actionSeq={enableActionTrace ? lastSeqByPlayer[player.id] : undefined}
+                isThinking={aiThinkingPlayerId === player.id}
               />
             );
           })}
