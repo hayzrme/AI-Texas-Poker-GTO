@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { AIDifficulty, GameConfig } from '../../types';
-import { DEFAULT_CONFIG } from '../../constants';
+import { DEFAULT_CONFIG, BLIND_LEVELS } from '../../constants';
 import { useGameStore } from '../../stores/gameStore';
 import { db } from '../../services/database';
 import { StatsService } from '../../services/statsService';
@@ -15,14 +15,16 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   const { initializeGame, gameState } = useGameStore();
   const [config, setConfig] = useState<GameConfig>(() => {
     if (gameState) {
-      // 尝试从当前游戏状态恢复配置
+      // 尝试从当前游戏状态恢复配置（盲注收敛到可选级别上）
+      const blindLevel = BLIND_LEVELS.find(level => level.bigBlind === gameState.bigBlind)
+        || { smallBlind: DEFAULT_CONFIG.smallBlind, bigBlind: DEFAULT_CONFIG.bigBlind };
       return {
         playerCount: gameState.players.length,
         // 无法准确恢复初始筹码，因为游戏已经进行，这里使用默认值或者估算（取最大筹码？）
         // 为避免混淆，还是使用默认值，用户如果想改会自己拖动
         startingChips: DEFAULT_CONFIG.startingChips, 
-        smallBlind: gameState.smallBlind,
-        bigBlind: gameState.bigBlind,
+        smallBlind: blindLevel.smallBlind,
+        bigBlind: blindLevel.bigBlind,
         // 尝试获取第一个AI的难度
         aiDifficulty: gameState.players.find(p => p.type === 'ai')?.difficulty || DEFAULT_CONFIG.aiDifficulty
       };
@@ -145,44 +147,31 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                 </div>
               </div>
 
-              {/* 小盲注 */}
+              {/* 盲注级别 */}
               <div>
                 <label className="block text-sm font-medium mb-2">
-                  小盲注: <span className="text-warning">${config.smallBlind}</span>
+                  小盲/大盲: <span className="text-warning">${config.smallBlind}/${config.bigBlind}</span>
                 </label>
-                <input
-                  type="range"
-                  min="1"
-                  max="100"
-                  step="1"
-                  value={config.smallBlind}
-                  onChange={(e) => updateConfig('smallBlind', parseInt(e.target.value))}
-                  className="w-full h-2 bg-background-dark rounded-lg appearance-none cursor-pointer accent-primary"
-                />
-                <div className="flex justify-between text-xs text-text-muted mt-1">
-                  <span>$1</span>
-                  <span>$100</span>
-                </div>
-              </div>
-
-              {/* 大盲注 */}
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  大盲注: <span className="text-warning">${config.bigBlind}</span>
-                </label>
-                <input
-                  type="range"
-                  min="2"
-                  max="200"
-                  step="2"
+                <select
                   value={config.bigBlind}
-                  onChange={(e) => updateConfig('bigBlind', parseInt(e.target.value))}
-                  className="w-full h-2 bg-background-dark rounded-lg appearance-none cursor-pointer accent-primary"
-                />
-                <div className="flex justify-between text-xs text-text-muted mt-1">
-                  <span>$2</span>
-                  <span>$200</span>
-                </div>
+                  onChange={(e) => {
+                    const blindLevel = BLIND_LEVELS.find(level => level.bigBlind === parseInt(e.target.value));
+                    if (blindLevel) {
+                      setConfig(prev => ({
+                        ...prev,
+                        smallBlind: blindLevel.smallBlind,
+                        bigBlind: blindLevel.bigBlind
+                      }));
+                    }
+                  }}
+                  className="w-full px-4 py-3 bg-background border border-white/10 rounded-lg focus:border-primary focus:outline-none transition-colors"
+                >
+                  {BLIND_LEVELS.map(level => (
+                    <option key={level.bigBlind} value={level.bigBlind}>
+                      ${level.smallBlind}/${level.bigBlind}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </motion.div>

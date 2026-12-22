@@ -32,10 +32,17 @@ export const SUIT_COLORS: Record<Suit, string> = {
 export const DEFAULT_CONFIG = {
   playerCount: 6,
   startingChips: 1000,
-  smallBlind: 5,
-  bigBlind: 10,
+  smallBlind: 10,
+  bigBlind: 20,
   aiDifficulty: 'medium' as const
 };
+
+// 可选盲注级别（小盲/大盲）
+export const BLIND_LEVELS = [
+  { smallBlind: 5, bigBlind: 10 },
+  { smallBlind: 10, bigBlind: 20 },
+  { smallBlind: 20, bigBlind: 40 }
+];
 
 // AI行动速度配置（毫秒）
 export const AI_SPEED_CONFIG = {
