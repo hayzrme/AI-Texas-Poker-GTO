@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ActionLogEntry, GameState } from '../../types';
 import { ACTION_NAMES, PHASE_NAMES } from '../../constants';
+import { evaluateHand } from '../../utils/handEvaluator';
 import { PlayerSeat } from '../common/PlayerSeat';
 import { PokerCard } from '../common/PokerCard';
 
@@ -22,6 +24,27 @@ export function PokerTable({
   aiThinkingPlayerId = null,
 }: PokerTableProps) {
   const { players, board, pots, phase } = gameState;
+
+  // 摊牌结束后，允许手动翻开未摊牌玩家的底牌
+  const [revealedExtraIds, setRevealedExtraIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (phase !== 'showdown') {
+      setRevealedExtraIds(new Set());
+    }
+  }, [phase]);
+
+  const toggleExtraCards = (playerId: string) => {
+    setRevealedExtraIds(prev => {
+      const next = new Set(prev);
+      if (next.has(playerId)) {
+        next.delete(playerId);
+      } else {
+        next.add(playerId);
+      }
+      return next;
+    });
+  };
 
   // 计算玩家座位位置（椭圆排列）
   const getPlayerPosition = (index: number, total: number) => {
@@ -48,6 +71,30 @@ export function PokerTable({
     });
     return map;
   })();
+
+  // 摊牌后展示每位玩家的最终牌型，关闭结果页后仍可在座位上查看
+  const showdownHandLabels: Record<string, string> = {};
+  if (showdownRevealed && gameState.showdownResults) {
+    gameState.showdownResults.forEach(result => {
+      showdownHandLabels[result.player.id] = result.hand.name;
+    });
+  }
+  // 只有真正进入摊牌的玩家才亮牌，弃牌玩家保持背面
+  const showdownPlayerIds = new Set(gameState.showdownResults?.map(result => result.player.id) ?? []);
+
+  // 手动翻开的未摊牌玩家，按完整公共牌计算牌型
+  if (phase === 'showdown' && board.length === 5) {
+    players.forEach(player => {
+      if (
+        !showdownPlayerIds.has(player.id) &&
+        player.type !== 'human' &&
+        revealedExtraIds.has(player.id) &&
+        player.cards.length === 2
+      ) {
+        showdownHandLabels[player.id] = evaluateHand([...player.cards, ...board]).name;
+      }
+    });
+  }
 
   return (
     <div className="relative w-full h-full flex items-center justify-center">
@@ -215,16 +262,30 @@ export function PokerTable({
             const position = getPlayerPosition(index, players.length);
             const isCurrentPlayer = index === gameState.currentPlayerIndex;
             const isHuman = player.type === 'human';
+            const canRevealCards =
+              phase === 'showdown' &&
+              !isHuman &&
+              !showdownPlayerIds.has(player.id) &&
+              player.cards.length > 0;
+            const isExtraRevealed = revealedExtraIds.has(player.id);
 
             return (
               <PlayerSeat
                 key={player.id}
                 player={player}
                 isCurrentPlayer={isCurrentPlayer}
-                showCards={isHuman || showdownRevealed}
+                showCards={
+                  isHuman ||
+                  (showdownRevealed && showdownPlayerIds.has(player.id)) ||
+                  isExtraRevealed
+                }
                 position={position}
                 actionSeq={enableActionTrace ? lastSeqByPlayer[player.id] : undefined}
                 isThinking={aiThinkingPlayerId === player.id}
+                handLabel={showdownHandLabels[player.id]}
+                canRevealCards={canRevealCards}
+                cardsRevealed={isExtraRevealed}
+                onRevealToggle={() => toggleExtraCards(player.id)}
               />
             );
           })}

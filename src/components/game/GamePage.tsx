@@ -20,6 +20,7 @@ export function GamePage({ onBack }: GamePageProps) {
   const { gameState, engine, startNewHand, executePlayerAction, isGameStarted: storeGameStarted } = useGameStore();
   const [showGTOAssistant, setShowGTOAssistant] = useState(true);
   const [showQuickSettings, setShowQuickSettings] = useState(false);
+  const [showdownDismissed, setShowdownDismissed] = useState(false);
   const [aiThinkingPlayerId, setAiThinkingPlayerId] = useState<string | null>(null);
   const [localGameStarted, setLocalGameStarted] = useState(false);
   const processingRef = useRef(false);
@@ -72,6 +73,13 @@ export function GamePage({ onBack }: GamePageProps) {
       setAiThinkingPlayerId(null);
     }
   }, [gameState?.phase, gameState?.showdownResults]);
+
+  // 新一局开始时重新允许展示摊牌结果页
+  useEffect(() => {
+    if (gameState?.phase !== 'showdown') {
+      setShowdownDismissed(false);
+    }
+  }, [gameState?.phase]);
 
   // 处理AI玩家的回合
   useEffect(() => {
@@ -218,6 +226,7 @@ export function GamePage({ onBack }: GamePageProps) {
   const handleContinue = () => {
     processingRef.current = false; // 重置AI状态
     setAiThinkingPlayerId(null);
+    setShowdownDismissed(false);
     startNewHand();
   };
 
@@ -225,7 +234,7 @@ export function GamePage({ onBack }: GamePageProps) {
   const isShowdown = gameState.phase === 'showdown' && !!showdownResults;
   // 关闭摊牌演示时保持原有结算展示；开启时由摊牌结果页面接管
   const showShowdownExplainer =
-    isShowdown && enableShowdownWalkthrough && !!showdownResults?.length;
+    isShowdown && enableShowdownWalkthrough && !showdownDismissed && !!showdownResults?.length;
   const latestAction = gameState.actionLog.length > 0
     ? gameState.actionLog[gameState.actionLog.length - 1]
     : null;
@@ -336,8 +345,8 @@ export function GamePage({ onBack }: GamePageProps) {
       {/* 出牌时间轴（可回溯每一步行动） */}
       {enableTimeline && <ActionTimeline entries={gameState.actionLog} />}
 
-      {/* 结算后的继续按钮（未开启摊牌结果页时使用） */}
-      {isShowdown && !enableShowdownWalkthrough && (
+      {/* 结算后的继续按钮（未开启结果页或已关闭结果页时使用） */}
+      {isShowdown && (!enableShowdownWalkthrough || showdownDismissed) && (
         <motion.button
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -350,11 +359,13 @@ export function GamePage({ onBack }: GamePageProps) {
         </motion.button>
       )}
 
-      {/* 摊牌结果页：静态展示，按需进入分步演示 */}
+      {/* 摊牌结果页：静态结果 + 按街复盘演示，可关闭查看牌桌 */}
       {showShowdownExplainer && showdownResults && (
         <ShowdownExplainer
           results={showdownResults}
           board={gameState.board}
+          actionLog={gameState.actionLog}
+          onClose={() => setShowdownDismissed(true)}
           onNextHand={handleContinue}
         />
       )}

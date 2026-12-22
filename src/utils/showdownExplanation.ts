@@ -1,34 +1,36 @@
-import { Card, HandEvaluation, ShowdownResult } from '../types';
-import { RANK_VALUES, SUIT_SYMBOLS } from '../constants';
+import { ActionLogEntry, Card, GamePhase, HandEvaluation, ShowdownResult } from '../types';
+import { PHASE_NAMES, RANK_VALUES, SUIT_SYMBOLS } from '../constants';
 
-export type ShowdownStepKind = 'intro' | 'reveal' | 'construct' | 'compare' | 'decisive' | 'payout';
+type StreetPhase = Exclude<GamePhase, 'showdown'>;
 
-export interface CardHighlight {
-  playerId: string;
-  hole: Card[];   // 最佳五张中来自底牌的部分
-  board: Card[];  // 最佳五张中来自公共牌的部分
-}
-
-export interface ShowdownStep {
+// 逐条街的下注复盘
+export interface StreetStep {
   id: string;
-  kind: ShowdownStepKind;
+  phase: StreetPhase;
+  label: string;
   title: string;
-  detail: string;
-  playerId?: string;
-  highlight?: CardHighlight;
-  revealedPlayerIds: string[];
+  insight: string;
+  actions: ActionLogEntry[];
+  board: Card[];        // 该阶段结束时的公共牌
+  potStart: number;
+  potEnd: number;
+  aggressors: string[]; // 本阶段加注/全下的玩家
+  folded: string[];     // 本阶段弃牌的玩家
 }
 
-export interface ShowdownExplanation {
-  steps: ShowdownStep[];
-  ranked: ShowdownResult[]; // 按牌力从强到弱
+// 最终结果（一页讲完）
+export interface ShowdownOutcome {
+  ranked: ShowdownResult[];
+  winners: ShowdownResult[];
   totalPot: number;
+  decisiveTitle: string;
+  decisiveDetail: string;
 }
 
-// 牌型等级梯度（由弱到强），用于展示判定依据
-export const HAND_RANK_LADDER = [
-  '高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺'
-];
+export interface ShowdownReview {
+  streetSteps: StreetStep[];
+  outcome: ShowdownOutcome;
+}
 
 export function formatCard(card: Card): string {
   return `${card.rank}${SUIT_SYMBOLS[card.suit]}`;
@@ -38,45 +40,85 @@ export function formatCards(cards: Card[]): string {
   return cards.map(formatCard).join(' ');
 }
 
-function isSameCard(a: Card, b: Card): boolean {
-  return a.rank === b.rank && a.suit === b.suit;
-}
-
-// 比较两手牌强弱：返回 >0 表示 a 更强
-function compareStrength(a: HandEvaluation, b: HandEvaluation): number {
+export function compareHandStrength(a: HandEvaluation, b: HandEvaluation): number {
   if (a.rank !== b.rank) return a.rank - b.rank;
   return a.value - b.value;
 }
 
-export function compareHandStrength(a: HandEvaluation, b: HandEvaluation): number {
-  return compareStrength(a, b);
-}
+const STREET_ORDER: StreetPhase[] = ['preflop', 'flop', 'turn', 'river'];
 
-// 拆分最佳五张：分别来自底牌与公共牌
-function splitBestFive(result: ShowdownResult, board: Card[]): CardHighlight {
-  const remaining = [...result.hand.cards];
-  const hole: Card[] = [];
+const STREET_BOARD_COUNT: Record<StreetPhase, number> = {
+  preflop: 0,
+  flop: 3,
+  turn: 4,
+  river: 5,
+};
 
-  result.player.cards.forEach(card => {
-    const index = remaining.findIndex(item => isSameCard(item, card));
-    if (index >= 0) {
-      hole.push(remaining[index]);
-      remaining.splice(index, 1);
+export function buildStreetSteps(actionLog: ActionLogEntry[], board: Card[]): StreetStep[] {
+  const steps: StreetStep[] = [];
+  let potStart = 0;
+
+  STREET_ORDER.forEach(phase => {
+    const visibleCount = STREET_BOARD_COUNT[phase];
+    // 公共牌没有发到该阶段，说明本手牌提前结束
+    if (phase !== 'preflop' && board.length < visibleCount) return;
+
+    const actions = actionLog.filter(entry => entry.phase === phase);
+    const raises = actions.filter(entry => entry.type === 'raise' || entry.type === 'all-in');
+    const folds = Array.from(new Set(
+      actions.filter(entry => entry.type === 'fold').map(entry => entry.playerName)
+    ));
+    const potEnd = actions.length > 0 ? actions[actions.length - 1].potAfter : potStart;
+    const visibleBoard = board.slice(0, visibleCount);
+
+    const insights: string[] = [];
+    if (visibleBoard.length > 0) {
+      insights.push(`公共牌 ${formatCards(visibleBoard)}。`);
     }
+
+    if (actions.length === 0) {
+      insights.push(
+        phase === 'preflop'
+          ? '本阶段没有行动记录。'
+          : '本阶段没有下注行动（此前已全下，直接发牌）。'
+      );
+    } else {
+      insights.push(
+        raises.length > 0
+          ? `共 ${actions.length} 次行动、${raises.length} 次加注/全下，最后的主动方是 ${raises[raises.length - 1].playerName}。`
+          : `共 ${actions.length} 次行动，本阶段无人加注，节奏偏保守。`
+      );
+      insights.push(`底池从 $${potStart} 增至 $${potEnd}（+$${potEnd - potStart}）。`);
+      if (folds.length > 0) {
+        insights.push(`${folds.join('、')} 在本阶段弃牌。`);
+      }
+    }
+
+    steps.push({
+      id: `street-${phase}`,
+      phase,
+      label: PHASE_NAMES[phase],
+      title: `${PHASE_NAMES[phase]}：${actions.length > 0 ? `${actions.length} 次行动` : '无行动'}`,
+      insight: insights.join(''),
+      actions,
+      board: visibleBoard,
+      potStart,
+      potEnd,
+      aggressors: Array.from(new Set(raises.map(entry => entry.playerName))),
+      folded: folds,
+    });
+
+    potStart = potEnd;
   });
 
-  // 仅在公共牌中出现的牌，保持与最佳五张一致
-  const usedBoard = remaining.filter(card => board.some(item => isSameCard(item, card)));
-  return { playerId: result.player.id, hole, board: usedBoard };
+  return steps;
 }
 
 // 找出同牌型下第一个决定胜负的关键牌
 function findDecisiveCard(winners: Card[], losers: Card[]) {
   const length = Math.min(winners.length, losers.length);
   for (let i = 0; i < length; i++) {
-    const winValue = RANK_VALUES[winners[i].rank];
-    const loseValue = RANK_VALUES[losers[i].rank];
-    if (winValue !== loseValue) {
+    if (RANK_VALUES[winners[i].rank] !== RANK_VALUES[losers[i].rank]) {
       return {
         position: i + 1,
         winCard: winners[i],
@@ -87,115 +129,44 @@ function findDecisiveCard(winners: Card[], losers: Card[]) {
   return null;
 }
 
-export function buildShowdownExplanation(
-  results: ShowdownResult[],
-  board: Card[],
-  totalPot: number
-): ShowdownExplanation {
-  const seatOrder = [...results].sort((a, b) => a.player.position - b.player.position);
-  const ranked = [...results].sort((a, b) => compareStrength(b.hand, a.hand));
-
-  const steps: ShowdownStep[] = [];
-  const revealed: string[] = [];
-
-  steps.push({
-    id: 'intro',
-    kind: 'intro',
-    title: '摊牌：开始结果推导',
-    detail: `${seatOrder.length} 名玩家进入摊牌，底池共 $${totalPot}。接下来分步展示：亮底牌 → 最佳五张牌构成 → 牌型强弱排序 → 胜负关键点 → 底池分配。`,
-    revealedPlayerIds: [],
-  });
-
-  seatOrder.forEach(result => {
-    revealed.push(result.player.id);
-
-    steps.push({
-      id: `reveal-${result.player.id}`,
-      kind: 'reveal',
-      title: `${result.player.name} 亮出底牌`,
-      detail: board.length > 0
-        ? `底牌为 ${formatCards(result.player.cards)}，将与公共牌 ${formatCards(board)} 组合，从 7 张牌中选出最强的 5 张。`
-        : `底牌为 ${formatCards(result.player.cards)}。对手已全部弃牌，本局没有公共牌。`,
-      playerId: result.player.id,
-      revealedPlayerIds: [...revealed],
-    });
-
-    const highlight = splitBestFive(result, board);
-    const totalCards = result.player.cards.length + board.length;
-    steps.push({
-      id: `construct-${result.player.id}`,
-      kind: 'construct',
-      title: `${result.player.name} 的最终牌型：${result.hand.name}`,
-      detail: totalCards < 5
-        ? `本局未发完公共牌，${result.player.name} 仅亮出底牌 ${formatCards(result.player.cards)}，无需组成五张牌型。`
-        : `最佳五张为 ${formatCards(result.hand.cards)}，其中底牌贡献 ${highlight.hole.length} 张、公共牌贡献 ${highlight.board.length} 张，由此确定为「${result.hand.name}」。`,
-      playerId: result.player.id,
-      highlight: totalCards < 5 ? undefined : highlight,
-      revealedPlayerIds: [...revealed],
-    });
-  });
-
-  steps.push({
-    id: 'compare',
-    kind: 'compare',
-    title: '牌型强弱排序',
-    detail: `按「牌型等级 → 关键牌点数」排序：${ranked
-      .map((item, index) => `${index + 1}. ${item.player.name}（${item.hand.name}）`)
-      .join('，')}。`,
-    revealedPlayerIds: [...revealed],
-  });
-
+export function buildShowdownOutcome(results: ShowdownResult[], totalPot: number): ShowdownOutcome {
+  const ranked = [...results].sort((a, b) => compareHandStrength(b.hand, a.hand));
+  const winners = results.filter(result => result.isWinner);
   const best = ranked[0];
-  const coWinners = ranked.filter(item => compareStrength(item.hand, best.hand) === 0);
-  const runnerUp = ranked.find(item => compareStrength(item.hand, best.hand) < 0);
+  const coWinners = ranked.filter(item => compareHandStrength(item.hand, best.hand) === 0);
+  const runnerUp = ranked.find(item => compareHandStrength(item.hand, best.hand) < 0);
+
+  let decisiveTitle = '结果';
+  let decisiveDetail = '';
 
   if (coWinners.length > 1) {
-    steps.push({
-      id: 'decisive',
-      kind: 'decisive',
-      title: '胜负判定：牌力完全相同',
-      detail: `${coWinners.map(item => item.player.name).join(' 与 ')} 的最佳牌型同为「${best.hand.name}」，且五个点数逐一相同，按规则平分底池。`,
-      revealedPlayerIds: [...revealed],
-    });
+    decisiveTitle = '牌力完全相同，平分底池';
+    decisiveDetail = `${coWinners.map(item => item.player.name).join(' 与 ')} 的最佳牌型同为「${best.hand.name}」，且五个点数逐一相同，按规则平分底池。`;
   } else if (!runnerUp) {
-    steps.push({
-      id: 'decisive',
-      kind: 'decisive',
-      title: '胜负判定：无需比牌',
-      detail: `${best.player.name} 是唯一未弃牌的玩家，其他玩家全部弃牌，因此直接赢得底池。`,
-      revealedPlayerIds: [...revealed],
-    });
+    decisiveTitle = '无需比牌';
+    decisiveDetail = `${best.player.name} 是唯一未弃牌的玩家，其他玩家全部弃牌，因此直接赢得底池。`;
   } else if (best.hand.rank !== runnerUp.hand.rank) {
-    steps.push({
-      id: 'decisive',
-      kind: 'decisive',
-      title: '胜负关键：牌型等级更高',
-      detail: `${best.player.name} 的「${best.hand.name}」在第 ${best.hand.rank + 1} 级，${runnerUp.player.name} 的「${runnerUp.hand.name}」在第 ${runnerUp.hand.rank + 1} 级。等级高者胜出，因此 ${best.player.name} 赢得底池。`,
-      revealedPlayerIds: [...revealed],
-    });
+    decisiveTitle = '胜负关键：牌型等级更高';
+    decisiveDetail = `${best.player.name} 的「${best.hand.name}」在第 ${best.hand.rank + 1} 级，${runnerUp.player.name} 的「${runnerUp.hand.name}」在第 ${runnerUp.hand.rank + 1} 级。等级高者胜出，因此 ${best.player.name} 赢得底池。`;
   } else {
     const decisive = findDecisiveCard(best.hand.cards, runnerUp.hand.cards);
-    steps.push({
-      id: 'decisive',
-      kind: 'decisive',
-      title: '胜负关键：同牌型比较点数',
-      detail: decisive
-        ? `双方同为「${best.hand.name}」，从最大的牌开始逐张比较：第 ${decisive.position} 张 ${best.player.name} 的 ${formatCard(decisive.winCard)} 大于 ${runnerUp.player.name} 的 ${formatCard(decisive.loseCard)}，因此 ${best.player.name} 胜出。`
-        : `双方同为「${best.hand.name}」且五个点数完全相同，按规则平分底池。`,
-      revealedPlayerIds: [...revealed],
-    });
+    decisiveTitle = '胜负关键：同牌型比较点数';
+    decisiveDetail = decisive
+      ? `双方同为「${best.hand.name}」，从最大的牌开始逐张比较：第 ${decisive.position} 张 ${best.player.name} 的 ${formatCard(decisive.winCard)} 大于 ${runnerUp.player.name} 的 ${formatCard(decisive.loseCard)}，因此 ${best.player.name} 胜出。`
+      : `双方同为「${best.hand.name}」且五个点数完全相同，按规则平分底池。`;
   }
 
-  const winners = results.filter(result => result.isWinner);
-  steps.push({
-    id: 'payout',
-    kind: 'payout',
-    title: '底池分配',
-    detail: winners.length > 1
-      ? `${winners.map(result => result.player.name).join(' 与 ')} 平分 $${totalPot} 底池，每人获得 $${winners[0]?.winAmount ?? 0}。`
-      : `${winners[0]?.player.name ?? '赢家'} 赢得全部 $${totalPot} 底池，当前筹码 $${winners[0]?.player.chips ?? 0}。`,
-    revealedPlayerIds: [...revealed],
-  });
+  return { ranked, winners, totalPot, decisiveTitle, decisiveDetail };
+}
 
-  return { steps, ranked, totalPot };
+export function buildShowdownReview(
+  results: ShowdownResult[],
+  board: Card[],
+  actionLog: ActionLogEntry[],
+  totalPot: number
+): ShowdownReview {
+  return {
+    streetSteps: buildStreetSteps(actionLog, board),
+    outcome: buildShowdownOutcome(results, totalPot),
+  };
 }

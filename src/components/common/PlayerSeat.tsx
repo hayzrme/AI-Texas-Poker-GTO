@@ -10,6 +10,10 @@ interface PlayerSeatProps {
   position: { x: number; y: number };
   actionSeq?: number;      // 该玩家最近一次行动在本手牌中的序号
   isThinking?: boolean;    // AI 正在决策（行动延迟期间）
+  handLabel?: string;      // 摊牌后展示的最终牌型
+  canRevealCards?: boolean; // 摊牌后可点击查看未摊牌玩家的底牌
+  cardsRevealed?: boolean;  // 是否已手动翻开
+  onRevealToggle?: () => void;
 }
 
 export function PlayerSeat({
@@ -19,6 +23,10 @@ export function PlayerSeat({
   position,
   actionSeq,
   isThinking = false,
+  handLabel,
+  canRevealCards = false,
+  cardsRevealed = false,
+  onRevealToggle,
 }: PlayerSeatProps) {
   const isActive = player.status === 'active' || player.status === 'waiting';
   const isFolded = player.status === 'folded';
@@ -26,12 +34,14 @@ export function PlayerSeat({
 
   return (
     <div
-      className="absolute"
+      className={`absolute ${canRevealCards ? 'cursor-pointer' : ''}`}
       style={{
         left: `${position.x}%`,
         top: `${position.y}%`,
         transform: 'translate(-50%, -50%)'
       }}
+      onClick={canRevealCards ? onRevealToggle : undefined}
+      title={canRevealCards ? (cardsRevealed ? '点击收起底牌' : '点击查看该玩家底牌') : undefined}
     >
       <motion.div
         className={`relative ${isCurrentPlayer ? 'z-10' : 'z-0'}`}
@@ -102,6 +112,14 @@ export function PlayerSeat({
                 <span className="text-warning">🪙</span>
                 <span>{player.chips}</span>
               </div>
+              {handLabel && (
+                <div className="text-[10px] font-semibold text-warning mt-0.5">{handLabel}</div>
+              )}
+              {canRevealCards && (
+                <div className="text-[10px] text-primary/80 mt-0.5">
+                  {cardsRevealed ? '点击收起' : '👁 点击看牌'}
+                </div>
+              )}
               {/* AI 决策中提示：让行动延迟有明确反馈 */}
               {isThinking && (
                 <div className="flex items-center gap-1 text-[10px] text-primary/90 mt-0.5">

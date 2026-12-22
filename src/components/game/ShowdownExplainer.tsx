@@ -1,78 +1,76 @@
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Card, ShowdownResult } from '../../types';
+import { ActionLogEntry, ActionType, Card, ShowdownResult } from '../../types';
+import { ACTION_NAMES } from '../../constants';
 import { PokerCard } from '../common/PokerCard';
-import {
-  buildShowdownExplanation,
-  compareHandStrength,
-  formatCard,
-  HAND_RANK_LADDER,
-  ShowdownStepKind,
-  CardHighlight,
-} from '../../utils/showdownExplanation';
+import { buildShowdownReview } from '../../utils/showdownExplanation';
 
 interface ShowdownExplainerProps {
   results: ShowdownResult[];
   board: Card[];
-  onNextHand: () => void;
+  actionLog: ActionLogEntry[];
+  onClose: () => void;      // 关闭结果页，回到牌桌查看所有牌型
+  onNextHand: () => void;   // 跳过演示，直接开始下一局
 }
 
-const STEP_LABELS: Record<ShowdownStepKind, string> = {
-  intro: '概览',
-  reveal: '亮牌',
-  construct: '牌型构成',
-  compare: '强弱排序',
-  decisive: '胜负关键',
-  payout: '底池分配',
+const ACTION_STYLES: Record<ActionType, string> = {
+  fold: 'text-red-400 border-red-400/30 bg-red-400/10',
+  check: 'text-blue-300 border-blue-400/30 bg-blue-400/10',
+  call: 'text-primary border-primary/30 bg-primary/10',
+  raise: 'text-warning border-warning/30 bg-warning/10',
+  'all-in': 'text-purple-300 border-purple-400/30 bg-purple-400/10',
 };
 
-const KIND_ACCENT: Record<ShowdownStepKind, string> = {
-  intro: 'text-info border-info/40 bg-info/10',
-  reveal: 'text-primary border-primary/40 bg-primary/10',
-  construct: 'text-primary border-primary/40 bg-primary/10',
-  compare: 'text-warning border-warning/40 bg-warning/10',
-  decisive: 'text-warning border-warning/40 bg-warning/10',
-  payout: 'text-amber-300 border-amber-400/40 bg-amber-400/10',
-};
-
-function cardMatches(target: Card, card: Card) {
-  return target.rank === card.rank && target.suit === card.suit;
-}
-
-export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplainerProps) {
+export function ShowdownExplainer({
+  results,
+  board,
+  actionLog,
+  onClose,
+  onNextHand,
+}: ShowdownExplainerProps) {
   const totalPot = results.filter(r => r.isWinner).reduce((sum, r) => sum + r.winAmount, 0);
-  const explanation = useMemo(
-    () => buildShowdownExplanation(results, board, totalPot),
-    // results/board 在同一手摊牌内保持稳定，这里只在数据真正变化时重建
-    [results, board, totalPot]
+  const review = useMemo(
+    () => buildShowdownReview(results, board, actionLog, totalPot),
+    // 同一手摊牌内数据稳定，仅在真正变化时重建
+    [results, board, actionLog, totalPot]
   );
 
-  const steps = explanation.steps;
+  const { streetSteps, outcome } = review;
+  const stepCount = streetSteps.length + 1; // 各条街 + 最后一页结果
   // 默认停留在静态结果页，等待玩家主动点击「演示」
   const [mode, setMode] = useState<'summary' | 'walkthrough'>('summary');
   const [stepIndex, setStepIndex] = useState(0);
 
-  const step = steps[Math.min(stepIndex, steps.length - 1)];
-  const isLastStep = stepIndex >= steps.length - 1;
-  const best = explanation.ranked[0];
-  const runnerUp = explanation.ranked.find(
-    item => compareHandStrength(item.hand, best.hand) < 0
-  );
-  const winners = results.filter(result => result.isWinner);
-  const seatOrder = [...results].sort((a, b) => a.player.position - b.player.position);
+  const safeIndex = Math.min(stepIndex, stepCount - 1);
+  const isResultStep = safeIndex >= streetSteps.length;
+  const streetStep = streetSteps[Math.min(safeIndex, streetSteps.length - 1)];
+  const canGoPrev = safeIndex > 0;
+  const canGoNext = safeIndex < stepCount - 1;
 
-  const goPrev = () => setStepIndex(index => Math.max(0, index - 1));
-  const goNext = () => setStepIndex(index => Math.min(index + 1, steps.length - 1));
+  const seatOrder = [...results].sort((a, b) => a.player.position - b.player.position);
+  const stepLabels = [...streetSteps.map(step => step.label), '结果'];
+
   const startWalkthrough = () => {
     setStepIndex(0);
     setMode('walkthrough');
   };
 
-  const renderHighlightInfo = (highlight: CardHighlight) => (
-    <div className="text-xs text-text-muted mt-1">
-      底牌贡献 {highlight.hole.map(formatCard).join(' ') || '无'}
-      <span className="mx-1.5 text-white/20">|</span>
-      公共牌贡献 {highlight.board.map(formatCard).join(' ') || '无'}
+  const goPrev = () => setStepIndex(index => Math.max(0, index - 1));
+  const goNext = () => setStepIndex(index => Math.min(index + 1, stepCount - 1));
+
+  const renderBoard = (cards: Card[]) => (
+    <div className="flex gap-2">
+      {cards.map((card, index) => (
+        <div key={`${card.rank}-${card.suit}-${index}`} className="relative">
+          <PokerCard card={card} size="medium" />
+          <span className="absolute -top-2 -left-2 w-4 h-4 rounded-full bg-black/80 border border-white/20 text-[9px] flex items-center justify-center text-gray-300">
+            {index + 1}
+          </span>
+        </div>
+      ))}
+      {cards.length === 0 && (
+        <span className="text-sm text-text-muted">本阶段无公共牌</span>
+      )}
     </div>
   );
 
@@ -93,32 +91,40 @@ export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplai
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center text-lg">
-                {mode === 'summary' ? '🏆' : '🧮'}
+                {mode === 'summary' ? '🏆' : '📊'}
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  {mode === 'summary' ? '摊牌结果' : '摊牌结果推导'}
+                  {mode === 'summary' ? '摊牌结果' : '本手复盘'}
                 </h2>
                 <p className="text-xs text-text-muted">
                   {mode === 'summary'
-                    ? `底池 $${totalPot} · ${winners.length > 1 ? '平局' : `${winners[0]?.player.name ?? ''} 获胜`}`
-                    : `第 ${stepIndex + 1} / ${steps.length} 步 · 手动逐步查看`}
+                    ? `底池 $${totalPot} · ${outcome.winners.length > 1 ? '平局' : `${outcome.winners[0]?.player.name ?? ''} 获胜`}`
+                    : `第 ${safeIndex + 1} / ${stepCount} 步 · ${isResultStep ? '结果' : streetStep.label} · 手动逐步查看`}
                 </p>
               </div>
             </div>
+
+            <button
+              onClick={onClose}
+              title="关闭并查看牌桌（可点击未摊牌玩家看牌）"
+              className="p-2 rounded-lg text-text-muted hover:text-white hover:bg-white/10 transition-colors text-lg leading-none"
+            >
+              ✕
+            </button>
           </div>
 
           {/* 演示进度（仅展示，不参与切换） */}
           {mode === 'walkthrough' && (
             <div className="mt-3 flex items-center gap-1.5">
-              {steps.map((item, index) => (
+              {stepLabels.map((label, index) => (
                 <div
-                  key={item.id}
-                  title={`${index + 1}. ${item.title}`}
+                  key={`${label}-${index}`}
+                  title={`${index + 1}. ${label}`}
                   className={`h-1.5 flex-1 rounded-full transition-all ${
-                    index < stepIndex
+                    index < safeIndex
                       ? 'bg-primary/70'
-                      : index === stepIndex
+                      : index === safeIndex
                         ? 'bg-primary'
                         : 'bg-white/10'
                   }`}
@@ -139,19 +145,7 @@ export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplai
                     {board.length} 张
                   </span>
                 </div>
-                <div className="flex gap-2">
-                  {board.map((card, index) => (
-                    <div key={`${card.rank}-${card.suit}-${index}`} className="relative">
-                      <PokerCard card={card} size="medium" />
-                      <span className="absolute -top-2 -left-2 w-4 h-4 rounded-full bg-black/80 border border-white/20 text-[9px] flex items-center justify-center text-gray-300">
-                        {index + 1}
-                      </span>
-                    </div>
-                  ))}
-                  {board.length === 0 && (
-                    <span className="text-sm text-text-muted">本局无公共牌（对手已全部弃牌）</span>
-                  )}
-                </div>
+                {renderBoard(board)}
               </section>
 
               {/* 玩家结果 */}
@@ -199,8 +193,14 @@ export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplai
                 ))}
               </section>
 
+              {/* 结果说明 */}
+              <section className="rounded-xl border border-warning/30 bg-warning/5 p-4">
+                <div className="text-xs font-semibold text-warning mb-1">{outcome.decisiveTitle}</div>
+                <p className="text-sm leading-relaxed text-text-secondary">{outcome.decisiveDetail}</p>
+              </section>
+
               <p className="text-xs text-text-muted leading-relaxed">
-                点击「演示」可逐步查看底牌亮出、最佳五张牌构成、牌型强弱对比与胜负关键点的完整推导过程。
+                点击「演示」可依次复盘翻牌前、翻牌圈、转牌圈、河牌圈的下注过程，最后用一页总结胜负；点击右上角 ✕ 关闭后即可查看牌桌，并点击未摊牌玩家的座位查看其底牌。
               </p>
             </div>
 
@@ -223,177 +223,186 @@ export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplai
         ) : (
           <>
             <div className="px-6 py-5 space-y-5">
-              {/* 公共牌 */}
-              <section>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-xs font-semibold text-text-muted tracking-wider">公共牌</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 text-text-muted">
-                    {board.length} 张
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  {board.map((card, index) => {
-                    const highlighted = step.highlight?.board.some(item => cardMatches(item, card));
-                    return (
-                      <div
-                        key={`${card.rank}-${card.suit}-${index}`}
-                        className={`relative rounded-lg transition-all ${highlighted ? 'ring-2 ring-warning shadow-lg shadow-warning/30 -translate-y-1' : ''}`}
-                      >
-                        <PokerCard card={card} size="medium" />
-                        <span className="absolute -top-2 -left-2 w-4 h-4 rounded-full bg-black/80 border border-white/20 text-[9px] flex items-center justify-center text-gray-300">
-                          {index + 1}
-                        </span>
-                      </div>
-                    );
-                  })}
-                  {board.length === 0 && <span className="text-sm text-text-muted">本局无公共牌</span>}
-                </div>
-              </section>
-
-              {/* 玩家底牌与牌型 */}
-              <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {seatOrder.map(result => {
-                  const revealed = step.revealedPlayerIds.includes(result.player.id);
-                  const isFocus = step.playerId === result.player.id;
-                  const highlight = isFocus ? step.highlight : undefined;
-                  const isWinner = result.isWinner;
-
-                  return (
-                    <div
-                      key={result.player.id}
-                      className={`rounded-xl border-2 p-3 transition-all ${
-                        isFocus
-                          ? 'border-primary bg-primary/10 shadow-lg shadow-primary/20'
-                          : revealed
-                            ? 'border-white/10 bg-background/40'
-                            : 'border-white/5 bg-background-dark/60'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-base">{result.player.type === 'human' ? '👤' : '🤖'}</span>
-                          <span className="text-sm font-semibold text-white truncate">{result.player.name}</span>
-                          {revealed && isWinner && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                              👑 赢家
-                            </span>
-                          )}
-                        </div>
-                        <span className={`text-[11px] ${revealed ? 'text-primary' : 'text-text-muted'}`}>
-                          {revealed ? result.hand.name : '待亮牌'}
-                        </span>
-                      </div>
-
-                      <div className="flex gap-1.5">
-                        {result.player.cards.map((card, index) => {
-                          const highlighted = highlight?.hole.some(item => cardMatches(item, card));
-                          return (
-                            <div
-                              key={`${card.rank}-${card.suit}-${index}`}
-                              className={`rounded-lg transition-all ${highlighted ? 'ring-2 ring-warning -translate-y-1' : ''}`}
-                            >
-                              <PokerCard card={card} faceDown={!revealed} size="small" />
-                            </div>
-                          );
-                        })}
-                        {result.player.cards.length === 0 && (
-                          <span className="text-xs text-text-muted">无底牌</span>
-                        )}
-                      </div>
-
-                      {revealed && highlight && renderHighlightInfo(highlight)}
-                    </div>
-                  );
-                })}
-              </section>
-
-              {/* 当前步骤说明 */}
               <AnimatePresence mode="wait">
-                <motion.section
-                  key={step.id}
+                <motion.div
+                  key={isResultStep ? 'outcome' : streetStep.id}
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.25 }}
-                  className="rounded-xl border border-white/10 bg-background/60 p-4"
+                  className="space-y-5"
                 >
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className={`text-[11px] px-2 py-0.5 rounded-full border font-semibold ${KIND_ACCENT[step.kind]}`}>
-                      {STEP_LABELS[step.kind]}
-                    </span>
-                    <h3 className="text-base font-bold text-white">{step.title}</h3>
-                  </div>
-                  <p className="text-sm leading-relaxed text-text-secondary">{step.detail}</p>
-
-                  {/* 强弱排序可视化 */}
-                  {step.kind === 'compare' && (
-                    <div className="mt-3 space-y-2">
-                      {explanation.ranked.map((item, index) => (
-                        <div key={item.player.id} className="flex items-center gap-3">
-                          <span className="w-5 text-xs text-text-muted text-right">{index + 1}</span>
-                          <span className="w-20 text-xs text-white truncate">{item.player.name}</span>
-                          <div className="flex-1 h-4 rounded bg-white/5 overflow-hidden">
-                            <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${((item.hand.rank + 1) / HAND_RANK_LADDER.length) * 100}%` }}
-                              transition={{ duration: 0.5, delay: index * 0.06 }}
-                              className={`h-full rounded ${index === 0 ? 'bg-gradient-to-r from-amber-400 to-primary' : 'bg-primary/40'}`}
-                            />
-                          </div>
-                          <span className="w-16 text-xs text-text-muted text-right">{item.hand.name}</span>
-                        </div>
-                      ))}
+                  {/* 该阶段公共牌 */}
+                  <section>
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-xs font-semibold text-text-muted tracking-wider">
+                        {isResultStep ? '最终公共牌' : `${streetStep.label}公共牌`}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full border border-white/10 text-text-muted">
+                        {(isResultStep ? board : streetStep.board).length} 张
+                      </span>
                     </div>
-                  )}
+                    {renderBoard(isResultStep ? board : streetStep.board)}
+                  </section>
 
-                  {/* 胜负关键点对比 */}
-                  {step.kind === 'decisive' && best && (
-                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="rounded-lg border border-primary/40 bg-primary/10 p-3">
-                        <div className="text-xs text-primary font-semibold mb-1">胜出方</div>
-                        <div className="text-sm text-white font-semibold">{best.player.name}</div>
-                        <div className="text-xs text-text-muted mt-1">
-                          {best.hand.name} · 第 {best.hand.rank + 1} 级 · {best.hand.cards.map(formatCard).join(' ')}
+                  {!isResultStep ? (
+                    <>
+                      {/* 底池变化 */}
+                      <section className="grid grid-cols-3 gap-3">
+                        <div className="rounded-lg border border-white/10 bg-background/40 px-3 py-2">
+                          <div className="text-[10px] text-text-muted">阶段开始底池</div>
+                          <div className="text-sm font-bold text-white">${streetStep.potStart}</div>
                         </div>
-                      </div>
-                      {runnerUp && (
-                        <div className="rounded-lg border border-white/10 bg-background-dark/60 p-3">
-                          <div className="text-xs text-text-muted font-semibold mb-1">对比方</div>
-                          <div className="text-sm text-white font-semibold">{runnerUp.player.name}</div>
-                          <div className="text-xs text-text-muted mt-1">
-                            {runnerUp.hand.name} · 第 {runnerUp.hand.rank + 1} 级 · {runnerUp.hand.cards.map(formatCard).join(' ')}
-                          </div>
+                        <div className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2">
+                          <div className="text-[10px] text-text-muted">本阶段投入</div>
+                          <div className="text-sm font-bold text-primary">+${streetStep.potEnd - streetStep.potStart}</div>
                         </div>
-                      )}
-                      <div className="sm:col-span-2 text-[11px] text-text-muted leading-relaxed">
-                        牌型梯度（弱 → 强）：{HAND_RANK_LADDER.join(' < ')}
-                      </div>
-                    </div>
-                  )}
+                        <div className="rounded-lg border border-white/10 bg-background/40 px-3 py-2">
+                          <div className="text-[10px] text-text-muted">阶段结束底池</div>
+                          <div className="text-sm font-bold text-warning">${streetStep.potEnd}</div>
+                        </div>
+                      </section>
 
-                  {/* 底池分配 */}
-                  {step.kind === 'payout' && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {results.map(result => (
-                        <div
-                          key={result.player.id}
-                          className={`px-3 py-2 rounded-lg border text-xs ${
-                            result.isWinner
-                              ? 'border-amber-400/50 bg-amber-400/10 text-amber-200'
-                              : 'border-white/10 bg-background-dark/60 text-text-muted'
-                          }`}
-                        >
-                          <div className="font-semibold">{result.player.name}</div>
-                          <div className="mt-0.5">
-                            {result.isWinner ? `+$${result.winAmount}` : '未获得底池'}
-                            <span className="mx-1 text-white/20">|</span>
-                            筹码 ${result.player.chips}
-                          </div>
+                      {/* 下注顺序 */}
+                      <section>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-xs font-semibold text-text-muted tracking-wider">下注顺序</span>
+                          <span className="text-[10px] text-text-muted">{streetStep.actions.length} 次行动</span>
                         </div>
-                      ))}
-                    </div>
+                        <div className="rounded-xl border border-white/10 bg-background/40 divide-y divide-white/5 overflow-hidden">
+                          {streetStep.actions.map(entry => {
+                            const isAggressive = entry.type === 'raise' || entry.type === 'all-in';
+                            return (
+                              <div
+                                key={entry.seq}
+                                className={`flex items-center gap-2 px-3 py-2 ${isAggressive ? 'bg-warning/5' : ''}`}
+                              >
+                                <span className="w-8 shrink-0 font-mono text-[10px] text-text-muted">
+                                  #{entry.seq}
+                                </span>
+                                <span className="flex-1 min-w-0 text-xs font-medium text-white truncate">
+                                  {entry.playerName}
+                                </span>
+                                <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded border font-semibold ${ACTION_STYLES[entry.type]}`}>
+                                  {ACTION_NAMES[entry.type]}
+                                </span>
+                                <span className="w-14 shrink-0 text-right text-xs font-semibold text-warning">
+                                  {entry.amount > 0 ? `+$${entry.amount}` : '—'}
+                                </span>
+                                <span className="w-20 shrink-0 text-right text-[10px] text-text-muted">
+                                  底池 ${entry.potAfter}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {streetStep.actions.length === 0 && (
+                            <div className="px-3 py-4 text-xs text-text-muted">本阶段没有下注行动</div>
+                          )}
+                        </div>
+                      </section>
+
+                      {/* 阶段分析 */}
+                      <section className="rounded-xl border border-white/10 bg-background/60 p-4">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className="text-[11px] px-2 py-0.5 rounded-full border font-semibold text-primary border-primary/40 bg-primary/10">
+                            {streetStep.label}
+                          </span>
+                          <h3 className="text-base font-bold text-white">{streetStep.title}</h3>
+                        </div>
+                        <p className="text-sm leading-relaxed text-text-secondary">{streetStep.insight}</p>
+                        {(streetStep.aggressors.length > 0 || streetStep.folded.length > 0) && (
+                          <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                            {streetStep.aggressors.length > 0 && (
+                              <span className="px-2 py-1 rounded border border-warning/30 bg-warning/10 text-warning">
+                                主动方：{streetStep.aggressors.join('、')}
+                              </span>
+                            )}
+                            {streetStep.folded.length > 0 && (
+                              <span className="px-2 py-1 rounded border border-red-400/30 bg-red-400/10 text-red-300">
+                                弃牌：{streetStep.folded.join('、')}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    </>
+                  ) : (
+                    <>
+                      {/* 一页结果：所有牌型 + 胜负 + 底池 */}
+                      <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {seatOrder.map(result => (
+                          <div
+                            key={result.player.id}
+                            className={`rounded-xl border-2 p-3 ${
+                              result.isWinner
+                                ? 'border-amber-400/60 bg-amber-400/10'
+                                : 'border-white/10 bg-background/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-base">{result.player.type === 'human' ? '👤' : '🤖'}</span>
+                                <span className="text-sm font-semibold text-white truncate">{result.player.name}</span>
+                                {result.isWinner && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                                    👑 赢家
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-primary font-semibold">{result.hand.name}</span>
+                            </div>
+
+                            <div className="flex gap-1.5">
+                              {result.player.cards.map((card, index) => (
+                                <div key={`${card.rank}-${card.suit}-${index}`} className="rounded-lg">
+                                  <PokerCard card={card} size="small" />
+                                </div>
+                              ))}
+                              {result.player.cards.length === 0 && (
+                                <span className="text-xs text-text-muted">无底牌</span>
+                              )}
+                            </div>
+
+                            <div className="mt-2 flex items-center justify-between text-xs">
+                              <span className={result.isWinner ? 'text-amber-300 font-bold' : 'text-text-muted'}>
+                                {result.isWinner ? `+$${result.winAmount}` : '未获得底池'}
+                              </span>
+                              <span className="text-text-muted">筹码 ${result.player.chips}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </section>
+
+                      <section className="rounded-xl border border-warning/30 bg-warning/5 p-4">
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className="text-[11px] px-2 py-0.5 rounded-full border font-semibold text-warning border-warning/40 bg-warning/10">
+                            结果
+                          </span>
+                          <h3 className="text-base font-bold text-white">{outcome.decisiveTitle}</h3>
+                        </div>
+                        <p className="text-sm leading-relaxed text-text-secondary">{outcome.decisiveDetail}</p>
+                        <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                          {results.map(result => (
+                            <span
+                              key={result.player.id}
+                              className={`px-2 py-1 rounded border ${
+                                result.isWinner
+                                  ? 'border-amber-400/50 bg-amber-400/10 text-amber-200'
+                                  : 'border-white/10 bg-background-dark/60 text-text-muted'
+                              }`}
+                            >
+                              {result.player.name}
+                              {result.isWinner ? ` +$${result.winAmount}` : ' 未获得底池'}
+                            </span>
+                          ))}
+                          <span className="px-2 py-1 rounded border border-white/10 bg-background-dark/60 text-text-muted">
+                            底池总计 ${outcome.totalPot}
+                          </span>
+                        </div>
+                      </section>
+                    </>
                   )}
-                </motion.section>
+                </motion.div>
               </AnimatePresence>
             </div>
 
@@ -402,14 +411,14 @@ export function ShowdownExplainer({ results, board, onNextHand }: ShowdownExplai
               <div className="flex items-center gap-2">
                 <button
                   onClick={goPrev}
-                  disabled={stepIndex === 0}
+                  disabled={!canGoPrev}
                   className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 >
                   ← 上一步
                 </button>
                 <button
                   onClick={goNext}
-                  disabled={isLastStep}
+                  disabled={!canGoNext}
                   className="px-4 py-2 rounded-lg text-sm font-semibold bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 >
                   下一步 →
