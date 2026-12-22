@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ActionType, Player } from '../../types';
 import { ACTION_NAMES } from '../../constants';
@@ -8,27 +8,51 @@ interface ActionPanelProps {
   availableActions: ActionType[];
   minRaise: number;
   maxBet: number;
+  potSize: number;
   onAction: (action: ActionType, amount?: number) => void;
 }
 
-export function ActionPanel({ player, availableActions, minRaise, maxBet, onAction }: ActionPanelProps) {
-  const [raiseAmount, setRaiseAmount] = useState(minRaise);
+// 收敛加注额到引擎可接受的区间：不低于最小加注（筹码不足时以剩余筹码为准），不超过剩余筹码
+function clampRaiseAmount(value: number, minRaise: number, chips: number) {
+  const lowerBound = Math.min(minRaise, chips);
+  return Math.min(Math.max(Math.round(value), lowerBound), chips);
+}
+
+export function ActionPanel({ player, availableActions, minRaise, maxBet, potSize, onAction }: ActionPanelProps) {
+  const callAmount = Math.max(maxBet - player.bet, 0);
+  const minRaiseBound = Math.min(minRaise, player.chips);
+
+  const [raiseAmount, setRaiseAmount] = useState(() => clampRaiseAmount(minRaise, minRaise, player.chips));
   const [showRaiseSlider, setShowRaiseSlider] = useState(false);
+
+  // 最小加注额或筹码变化（例如翻牌前后、上一轮下注后）时，把当前金额收敛回合法区间
+  useEffect(() => {
+    setRaiseAmount(prev => clampRaiseAmount(prev, minRaise, player.chips));
+  }, [minRaise, player.chips]);
+
+  // 底池加注金额 = 跟注额 + 跟注后的底池（半池则取其中一半）
+  const potAfterCall = potSize + callAmount;
+  const quickAmounts = useMemo(() => [
+    { label: '最小', value: clampRaiseAmount(minRaise, minRaise, player.chips) },
+    { label: '1/2池', value: clampRaiseAmount(callAmount + potAfterCall / 2, minRaise, player.chips) },
+    { label: '满池', value: clampRaiseAmount(callAmount + potAfterCall, minRaise, player.chips) },
+    { label: 'All-in', value: player.chips },
+  ], [minRaise, callAmount, potAfterCall, player.chips]);
 
   const handleAction = (action: ActionType) => {
     if (action === 'raise') {
+      setRaiseAmount(prev => clampRaiseAmount(prev, minRaise, player.chips));
       setShowRaiseSlider(true);
     } else {
-      onAction(action, action === 'call' ? maxBet - player.bet : 0);
+      onAction(action, action === 'call' ? callAmount : 0);
     }
   };
 
   const handleRaise = () => {
-    onAction('raise', raiseAmount);
+    onAction('raise', clampRaiseAmount(raiseAmount, minRaise, player.chips));
     setShowRaiseSlider(false);
   };
 
-  const callAmount = maxBet - player.bet;
   const canCheck = player.bet === maxBet;
 
   const buttonVariants = {
@@ -141,33 +165,35 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, onActi
               
               <input
                 type="range"
-                min={minRaise}
-                max={player.chips}
-                step={minRaise}
+                min={minRaiseBound}
+                max={Math.max(player.chips, minRaiseBound)}
+                step={1}
                 value={raiseAmount}
-                onChange={(e) => setRaiseAmount(parseInt(e.target.value))}
+                onChange={(e) => setRaiseAmount(clampRaiseAmount(parseInt(e.target.value), minRaise, player.chips))}
                 className="w-full h-2 bg-background-dark rounded-lg appearance-none cursor-pointer accent-warning"
               />
               
               <div className="flex justify-between mt-2 text-xs text-text-muted">
-                <span>最小: ${minRaise}</span>
+                <span>最小: ${minRaiseBound}</span>
                 <span>最大: ${player.chips}</span>
               </div>
 
               {/* 快捷金额按钮 */}
               <div className="flex gap-2 mt-4">
-                {[
-                  { label: '最小', value: minRaise },
-                  { label: '1/2池', value: Math.min(Math.floor(maxBet / 2), player.chips) },
-                  { label: '满池', value: Math.min(maxBet, player.chips) },
-                  { label: 'All-in', value: player.chips },
-                ].map(({ label, value }) => (
+                {quickAmounts.map(({ label, value }) => (
                   <button
+                    type="button"
                     key={label}
                     onClick={() => setRaiseAmount(value)}
-                    className="flex-1 px-3 py-2 bg-background-dark hover:bg-background text-xs rounded border border-white/10 hover:border-warning/50 transition-colors"
+                    aria-pressed={raiseAmount === value}
+                    className={`flex-1 px-2 py-2 rounded border text-xs transition-colors ${
+                      raiseAmount === value
+                        ? 'bg-warning/20 border-warning text-warning font-semibold'
+                        : 'bg-background-dark hover:bg-background border-white/10 hover:border-warning/50'
+                    }`}
                   >
-                    {label}
+                    <span className="block">{label}</span>
+                    <span className="block text-[10px] opacity-80">${value}</span>
                   </button>
                 ))}
               </div>

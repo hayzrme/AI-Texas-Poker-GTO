@@ -141,7 +141,31 @@ export function GamePage({ onBack }: GamePageProps) {
       console.log('[GamePage] Human player turn:', currentPlayer.name);
       processingRef.current = false;
     }
+  // 只在轮到谁行动/阶段变化时调度 AI；gameState 每次 getState 都是新对象，
+  // 放进依赖会让 AI 回合重复调度，因此这里刻意只监听这两个字段
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameState?.currentPlayerIndex, gameState?.phase]);
+
+  const humanPlayer = gameState?.players.find(p => p.type === 'human');
+
+  // 调试日志：监控手牌状态（必须放在提前 return 之前，保证每次渲染 Hook 顺序一致）
+  const debugPlayerName = humanPlayer?.name;
+  const debugPlayerStatus = humanPlayer?.status;
+  const debugCardsCount = humanPlayer?.cards.length;
+  const debugIsDealer = humanPlayer?.isDealer;
+  const debugPhase = gameState?.phase;
+  const debugPlayerIndex = gameState?.currentPlayerIndex;
+
+  useEffect(() => {
+    if (!debugPlayerName) return;
+    console.log('[GamePage] Human player status:', {
+      name: debugPlayerName,
+      status: debugPlayerStatus,
+      cardsCount: debugCardsCount,
+      phase: debugPhase,
+      isDealer: debugIsDealer
+    });
+  }, [debugPlayerName, debugPlayerStatus, debugCardsCount, debugPhase, debugIsDealer, debugPlayerIndex]);
 
   if (!gameState) {
     return (
@@ -153,23 +177,11 @@ export function GamePage({ onBack }: GamePageProps) {
     );
   }
 
-  const humanPlayer = gameState.players.find(p => p.type === 'human');
-  
-  // 调试日志：监控手牌状态
-  useEffect(() => {
-    if (humanPlayer) {
-      console.log('[GamePage] Human player status:', {
-        name: humanPlayer.name,
-        status: humanPlayer.status,
-        cardsCount: humanPlayer.cards.length,
-        phase: gameState.phase,
-        isDealer: humanPlayer.isDealer
-      });
-    }
-  }, [gameState.phase, humanPlayer, gameState.currentPlayerIndex]);
-
   const isHumanTurn = currentPlayer?.type === 'human';
   const maxBet = Math.max(...gameState.players.map(p => p.bet), 0);
+  // 实时底池 = 已收集底池 + 本轮所有玩家下注
+  const potSize = gameState.pots.reduce((sum, pot) => sum + pot.amount, 0)
+    + gameState.players.reduce((sum, p) => sum + p.bet, 0);
 
   const handleAction = (action: string, amount?: number) => {
     if (!humanPlayer || !isHumanTurn) return;
@@ -248,6 +260,7 @@ export function GamePage({ onBack }: GamePageProps) {
           availableActions={availableActions}
           minRaise={gameState.minRaise}
           maxBet={maxBet}
+          potSize={potSize}
           onAction={handleAction}
         />
       )}
