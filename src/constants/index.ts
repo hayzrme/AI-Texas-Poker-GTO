@@ -110,6 +110,3 @@ export const PHASE_NAMES: Record<GamePhase, string> = {
 
 // AI 行动间隔可选范围（毫秒）
 export const AI_ACTION_DELAY_RANGE = { min: 200, max: 3000, step: 100 };
-
-// 摊牌演示单步停留时长可选范围（毫秒），下限保证可读性
-export const SHOWDOWN_STEP_RANGE = { min: 1500, max: 5000, step: 250 };

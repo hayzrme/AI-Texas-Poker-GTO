@@ -20,8 +20,6 @@ export function GamePage({ onBack }: GamePageProps) {
   const { gameState, engine, startNewHand, executePlayerAction, isGameStarted: storeGameStarted } = useGameStore();
   const [showGTOAssistant, setShowGTOAssistant] = useState(true);
   const [showQuickSettings, setShowQuickSettings] = useState(false);
-  const [showdownTableRevealed, setShowdownTableRevealed] = useState(false);
-  const [showdownDismissed, setShowdownDismissed] = useState(false);
   const [aiThinkingPlayerId, setAiThinkingPlayerId] = useState<string | null>(null);
   const [localGameStarted, setLocalGameStarted] = useState(false);
   const processingRef = useRef(false);
@@ -32,7 +30,6 @@ export function GamePage({ onBack }: GamePageProps) {
     enableTimeline,
     aiActionDelay,
     enableShowdownWalkthrough,
-    showdownStepDuration,
     enableBoardReveal,
   } = useVisualSettingsStore();
 
@@ -75,14 +72,6 @@ export function GamePage({ onBack }: GamePageProps) {
       setAiThinkingPlayerId(null);
     }
   }, [gameState?.phase, gameState?.showdownResults]);
-
-  // 离开摊牌阶段时重置演示状态，保证下一局从零开始
-  useEffect(() => {
-    if (gameState?.phase !== 'showdown') {
-      setShowdownTableRevealed(false);
-      setShowdownDismissed(false);
-    }
-  }, [gameState?.phase]);
 
   // 处理AI玩家的回合
   useEffect(() => {
@@ -229,17 +218,14 @@ export function GamePage({ onBack }: GamePageProps) {
   const handleContinue = () => {
     processingRef.current = false; // 重置AI状态
     setAiThinkingPlayerId(null);
-    setShowdownTableRevealed(false);
-    setShowdownDismissed(false);
     startNewHand();
   };
 
   const showdownResults = gameState.showdownResults;
   const isShowdown = gameState.phase === 'showdown' && !!showdownResults;
-  // 关闭分步演示时，或演示推进到牌桌公开阶段时，直接展示全部牌
-  const showdownTableRevealedFinal = !enableShowdownWalkthrough || showdownTableRevealed;
+  // 关闭摊牌演示时保持原有结算展示；开启时由摊牌结果页面接管
   const showShowdownExplainer =
-    isShowdown && enableShowdownWalkthrough && !showdownDismissed && !!showdownResults?.length;
+    isShowdown && enableShowdownWalkthrough && !!showdownResults?.length;
   const latestAction = gameState.actionLog.length > 0
     ? gameState.actionLog[gameState.actionLog.length - 1]
     : null;
@@ -304,7 +290,6 @@ export function GamePage({ onBack }: GamePageProps) {
             <PokerTable
               gameState={gameState}
               latestAction={latestAction}
-              revealShowdownCards={showdownTableRevealedFinal}
               enableActionTrace={enableActionTrace}
               enableBoardReveal={enableBoardReveal}
               aiThinkingPlayerId={aiThinkingPlayerId}
@@ -351,8 +336,8 @@ export function GamePage({ onBack }: GamePageProps) {
       {/* 出牌时间轴（可回溯每一步行动） */}
       {enableTimeline && <ActionTimeline entries={gameState.actionLog} />}
 
-      {/* 结算后的继续按钮 */}
-      {isShowdown && showdownTableRevealedFinal && (
+      {/* 结算后的继续按钮（未开启摊牌结果页时使用） */}
+      {isShowdown && !enableShowdownWalkthrough && (
         <motion.button
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -365,17 +350,11 @@ export function GamePage({ onBack }: GamePageProps) {
         </motion.button>
       )}
 
-      {/* 摊牌结果分步推导演示 */}
+      {/* 摊牌结果页：静态展示，按需进入分步演示 */}
       {showShowdownExplainer && showdownResults && (
         <ShowdownExplainer
           results={showdownResults}
           board={gameState.board}
-          stepDuration={showdownStepDuration}
-          onRevealTable={() => setShowdownTableRevealed(true)}
-          onClose={() => {
-            setShowdownTableRevealed(true);
-            setShowdownDismissed(true);
-          }}
           onNextHand={handleContinue}
         />
       )}

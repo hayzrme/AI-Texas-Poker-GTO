@@ -27,21 +27,25 @@
 ## 📸 Screenshots | 界面展示
 
 ### Home Page | 主页
+
 <p align="center">
   <img src="public/screenshots/home.png" alt="Home Page" width="800">
 </p>
 
 ### Game Play | 游戏界面
+
 <p align="center">
   <img src="public/screenshots/game.png" alt="Game Play" width="800">
 </p>
 
 ### Analysis & Statistics | 数据分析
+
 <p align="center">
   <img src="public/screenshots/analysis.png" alt="Analysis" width="800">
 </p>
 
 ### Settings | 游戏设置
+
 <p align="center">
   <img src="public/screenshots/settings.png" alt="Settings" width="800">
 </p>
@@ -51,11 +55,13 @@
 ## ✨ Features | 功能特性
 
 ### 🎮 Complete Poker Experience | 完整扑克体验
+
 - **2-8 Player Support**: Configurable table size | 支持 2-8 人，可配置桌位
 - **Full Game Flow**: Preflop → Flop → Turn → River → Showdown | 完整游戏流程：翻前 → 翻牌 → 转牌 → 河牌 → 摊牌
 - **Realistic Mechanics**: Blinds, pot management, side pots | 真实机制：盲注、底池管理、边池
 
 ### 🤖 Intelligent AI System | 智能 AI 系统
+
 - **4 Difficulty Levels**: Easy / Medium / Hard / Expert | 4 种难度：简单 / 中等 / 困难 / 专家
 - **4 Playing Styles | 4 种风格**:
   - **TAG** (Tight-Aggressive): Plays few hands but plays them strong | 紧凶型：手牌少但打法凶狠
@@ -65,12 +71,14 @@
 - **GTO-Based Decisions**: AI follows optimal strategy based on difficulty | 基于 GTO 决策：AI 根据难度遵循最优策略
 
 ### 📊 Real-time GTO Assistant | 实时 GTO 助手
+
 - **Action Recommendations**: Fold / Check / Call / Raise suggestions | 行动建议：弃牌 / 过牌 / 跟注 / 加注
 - **Mixed Strategy Frequencies**: Percentage-based recommendations | 混合策略频率：基于百分比的建议
 - **EV Calculations**: Expected value for each action | EV 计算：每个行动的期望值
 - **Position-aware Advice**: Adjusts strategy based on table position | 位置感知：根据位置调整策略
 
 ### 📈 Analysis & Statistics | 分析与统计
+
 - **Hand History**: Complete record of all played hands | 手牌历史：所有对局完整记录
 - **Player Statistics | 玩家统计**:
   - VPIP (Voluntarily Put $ In Pot) | VPIP（主动入池率）
@@ -80,6 +88,7 @@
 - **Hand Replay**: Review and analyze past decisions | 手牌回放：复盘分析历史决策
 
 ### 💾 Data Persistence | 数据持久化
+
 - **Local Storage**: All data stored in IndexedDB | 本地存储：所有数据存于 IndexedDB
 - **Export Function**: Download history as JSON | 导出功能：下载历史为 JSON
 - **No Server Required**: Fully client-side application | 无需服务器：纯客户端应用
@@ -90,7 +99,7 @@
 
 ### Prerequisites | 前置要求
 
-- Node.js 18+ 
+- Node.js 18+
 - npm or yarn or pnpm
 
 ### Installation | 安装
@@ -177,38 +186,38 @@ src/
 
 ### Key Statistics Explained | 关键统计指标
 
-| Stat 指标 | Description 描述 | Optimal Range 最优范围 |
-|------|-------------|---------------|
-| **VPIP** | % of hands you voluntarily put money in / 主动入池率 | 20-28% |
-| **PFR** | % of hands you raise preflop / 翻前加注率 | 15-22% |
-| **AF** | Aggression Factor (bets+raises / calls) / 激进因子 | 2.0-3.5 |
+| Stat 指标      | Description 描述                                     | Optimal Range 最优范围 |
+| -------------- | ---------------------------------------------------- | ---------------------- |
+| **VPIP** | % of hands you voluntarily put money in / 主动入池率 | 20-28%                 |
+| **PFR**  | % of hands you raise preflop / 翻前加注率            | 15-22%                 |
+| **AF**   | Aggression Factor (bets+raises / calls) / 激进因子   | 2.0-3.5                |
 
 ### Hand Tiers | 手牌等级
 
-| Tier 等级 | Examples 示例 | Strategy 策略 |
-|------|----------|----------|
-| **Premium 顶级** | AA, KK, QQ, AKs | Always raise / 总是加注 |
-| **Strong 强牌** | JJ, TT, AQs, AKo | Raise in most positions / 多数位置加注 |
-| **Good 好牌** | 99-77, AJs, KQs | Position-dependent / 取决于位置 |
-| **Playable 可玩** | Small pairs, suited connectors / 小对子, 同花连牌 | Late position only / 仅后位 |
-| **Marginal 边缘** | Weak suited, gap hands / 弱同花, 间隔牌 | Speculative / 投机 |
-| **Trash 垃圾** | Everything else / 其他 | Fold / 弃牌 |
+| Tier 等级               | Examples 示例                                     | Strategy 策略                          |
+| ----------------------- | ------------------------------------------------- | -------------------------------------- |
+| **Premium 顶级**  | AA, KK, QQ, AKs                                   | Always raise / 总是加注                |
+| **Strong 强牌**   | JJ, TT, AQs, AKo                                  | Raise in most positions / 多数位置加注 |
+| **Good 好牌**     | 99-77, AJs, KQs                                   | Position-dependent / 取决于位置        |
+| **Playable 可玩** | Small pairs, suited connectors / 小对子, 同花连牌 | Late position only / 仅后位            |
+| **Marginal 边缘** | Weak suited, gap hands / 弱同花, 间隔牌           | Speculative / 投机                     |
+| **Trash 垃圾**    | Everything else / 其他                            | Fold / 弃牌                            |
 
 ---
 
 ## 🛠️ Tech Stack | 技术栈
 
-| Category 类别 | Technology 技术 |
-|----------|------------|
-| **Framework 框架** | React 18 |
-| **Language 语言** | TypeScript 5.6 |
-| **State Management 状态管理** | Zustand 5.0 |
-| **Styling 样式** | Tailwind CSS 3.4 |
-| **Animations 动画** | Framer Motion 11 |
-| **Database 数据库** | IndexedDB (Dexie.js) |
-| **Charts 图表** | Recharts 2.15 |
-| **Build Tool 构建工具** | Vite 5.4 |
-| **Linting 代码检查** | ESLint 9 |
+| Category 类别                       | Technology 技术      |
+| ----------------------------------- | -------------------- |
+| **Framework 框架**            | React 18             |
+| **Language 语言**             | TypeScript 5.6       |
+| **State Management 状态管理** | Zustand 5.0          |
+| **Styling 样式**              | Tailwind CSS 3.4     |
+| **Animations 动画**           | Framer Motion 11     |
+| **Database 数据库**           | IndexedDB (Dexie.js) |
+| **Charts 图表**               | Recharts 2.15        |
+| **Build Tool 构建工具**       | Vite 5.4             |
+| **Linting 代码检查**          | ESLint 9             |
 
 ---
 

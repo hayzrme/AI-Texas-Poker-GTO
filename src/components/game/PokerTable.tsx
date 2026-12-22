@@ -7,7 +7,6 @@ import { PokerCard } from '../common/PokerCard';
 interface PokerTableProps {
   gameState: GameState;
   latestAction?: ActionLogEntry | null;
-  revealShowdownCards?: boolean;     // 是否公开摊牌底牌（分步演示期间保持不公开）
   enableActionTrace?: boolean;       // 动作播报与时序标记
   enableBoardReveal?: boolean;       // 公共牌逐张翻开动画
   aiThinkingPlayerId?: string | null;
@@ -18,7 +17,6 @@ const STREET_TAGS = ['翻1', '翻2', '翻3', '转', '河'];
 export function PokerTable({
   gameState,
   latestAction = null,
-  revealShowdownCards = true,
   enableActionTrace = true,
   enableBoardReveal = true,
   aiThinkingPlayerId = null,
@@ -40,7 +38,7 @@ export function PokerTable({
   const currentBets = players.reduce((sum, p) => sum + p.bet, 0);
   const totalPot = potAmount + currentBets;
 
-  const showdownRevealed = phase === 'showdown' && !!gameState.showdownResults && revealShowdownCards;
+  const showdownRevealed = phase === 'showdown' && !!gameState.showdownResults;
 
   // 每位玩家最近一次行动序号，用于座位上的时序标记
   const lastSeqByPlayer = (() => {

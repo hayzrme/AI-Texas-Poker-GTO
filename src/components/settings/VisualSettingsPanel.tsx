@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { AI_ACTION_DELAY_RANGE, SHOWDOWN_STEP_RANGE } from '../../constants';
+import { AI_ACTION_DELAY_RANGE } from '../../constants';
 import { useVisualSettingsStore } from '../../stores/visualSettingsStore';
 
 interface ToggleRowProps {
@@ -77,7 +77,6 @@ export function VisualSettingsPanel() {
     enableTimeline,
     aiActionDelay,
     enableShowdownWalkthrough,
-    showdownStepDuration,
     enableBoardReveal,
     setSetting,
     resetSettings,
@@ -117,20 +116,10 @@ export function VisualSettingsPanel() {
 
       <div className="pt-4 border-t border-white/10 space-y-4">
         <ToggleRow
-          label="摊牌结果分步推导"
-          description="逐个亮牌并解释牌型构成、强弱对比与胜负关键点；关闭后直接展示全部牌"
+          label="摊牌结果页"
+          description="摊牌后先展示静态结果，可点击「演示」手动逐步查看牌型构成与胜负判定；关闭后直接显示结算信息"
           checked={enableShowdownWalkthrough}
           onChange={(checked) => setSetting('enableShowdownWalkthrough', checked)}
-        />
-
-        <SliderRow
-          label="摊牌单步停留"
-          value={showdownStepDuration}
-          min={SHOWDOWN_STEP_RANGE.min}
-          max={SHOWDOWN_STEP_RANGE.max}
-          step={SHOWDOWN_STEP_RANGE.step}
-          disabled={!enableShowdownWalkthrough}
-          onChange={(value) => setSetting('showdownStepDuration', value)}
         />
       </div>
 

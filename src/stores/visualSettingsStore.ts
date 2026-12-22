@@ -6,8 +6,7 @@ export interface VisualSettings {
   enableActionTrace: boolean;      // 动作播报 + 时序标记
   enableTimeline: boolean;         // 出牌时间轴（可回溯）
   aiActionDelay: number;           // AI 行动间隔（毫秒）
-  enableShowdownWalkthrough: boolean; // 摊牌结果分步推导
-  showdownStepDuration: number;    // 摊牌每步停留（毫秒）
+  enableShowdownWalkthrough: boolean; // 摊牌结果页与分步推导
   enableBoardReveal: boolean;      // 公共牌逐张翻开动画
 }
 
@@ -16,7 +15,6 @@ export const DEFAULT_VISUAL_SETTINGS: VisualSettings = {
   enableTimeline: true,
   aiActionDelay: 1000,
   enableShowdownWalkthrough: true,
-  showdownStepDuration: 2000,
   enableBoardReveal: true,
 };
 
