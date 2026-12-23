@@ -117,3 +117,6 @@ export const PHASE_NAMES: Record<GamePhase, string> = {
 
 // AI 行动间隔可选范围（毫秒）
 export const AI_ACTION_DELAY_RANGE = { min: 200, max: 3000, step: 100 };
+
+// 加注金额步进：加注金额必须是该值的倍数
+export const RAISE_AMOUNT_STEP = 10;

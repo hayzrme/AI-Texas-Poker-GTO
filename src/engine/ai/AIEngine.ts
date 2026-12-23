@@ -1,5 +1,5 @@
 import { Player, GameState, AIDecision, ActionType, AIDifficulty, Card } from '../../types';
-import { AI_DIFFICULTY_CONFIG } from '../../constants';
+import { AI_DIFFICULTY_CONFIG, RAISE_AMOUNT_STEP } from '../../constants';
 import { evaluateHand } from '../../utils/handEvaluator';
 import { PreflopRanges, HandTier } from './PreflopRanges';
 import { AI_STYLES, AIStyle } from '../../types/aiStyle';
@@ -529,6 +529,15 @@ export class AIEngine {
     if (currentPlayer.type === 'ai' && canAct) {
       console.log(`[AIEngine] ${currentPlayer.name} 正在思考... (phase: ${gameState.phase})`);
       const decision = this.getDecision(currentPlayer, gameState);
+
+      // 加注金额只允许 10 的倍数（全下按剩余筹码，不受该限制）
+      if (decision.action === 'raise') {
+        decision.amount = Math.min(
+          Math.ceil(decision.amount / RAISE_AMOUNT_STEP) * RAISE_AMOUNT_STEP,
+          currentPlayer.chips
+        );
+      }
+
       console.log(`[AIEngine] ${currentPlayer.name} 决定: ${decision.action}${decision.amount ? ` $${decision.amount}` : ''}`);
       onDecision(currentPlayer.id, decision);
     } else {

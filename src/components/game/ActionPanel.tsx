@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ActionType, Player } from '../../types';
-import { ACTION_NAMES } from '../../constants';
+import { ACTION_NAMES, RAISE_AMOUNT_STEP } from '../../constants';
 
 interface ActionPanelProps {
   player: Player;
@@ -12,37 +12,62 @@ interface ActionPanelProps {
   onAction: (action: ActionType, amount?: number) => void;
 }
 
-// 收敛加注额到引擎可接受的区间：不低于最小加注（加注到至少比当前最大下注高一个增量），不超过剩余筹码
-function clampRaiseAmount(value: number, minTotal: number, chips: number) {
-  const lowerBound = Math.min(minTotal, chips);
-  return Math.min(Math.max(Math.round(value), lowerBound), chips);
+// 加注区间：最小加注向上取整到 10 的倍数，最大不超过剩余筹码（取 10 的倍数）
+function getRaiseBounds(minTotal: number, chips: number) {
+  const lower = Math.min(
+    Math.ceil(minTotal / RAISE_AMOUNT_STEP) * RAISE_AMOUNT_STEP,
+    chips
+  );
+  const upper = Math.max(
+    Math.floor(chips / RAISE_AMOUNT_STEP) * RAISE_AMOUNT_STEP,
+    lower
+  );
+  return { lower, upper };
+}
+
+// 收敛加注额到合法区间，并且只允许 10 的倍数
+function clampRaiseAmount(value: number, lower: number, upper: number) {
+  const stepped = Math.round(value / RAISE_AMOUNT_STEP) * RAISE_AMOUNT_STEP;
+  return Math.min(Math.max(stepped, lower), upper);
 }
 
 export function ActionPanel({ player, availableActions, minRaise, maxBet, potSize, onAction }: ActionPanelProps) {
   const callAmount = Math.max(maxBet - player.bet, 0);
   // minRaise 是最小加注增量，先跟注再抬高一个增量，才算一次合法加注
-  const minRaiseBound = Math.min(callAmount + minRaise, player.chips);
+  const { lower: minRaiseAmount, upper: maxRaiseAmount } = getRaiseBounds(
+    callAmount + minRaise,
+    player.chips
+  );
 
-  const [raiseAmount, setRaiseAmount] = useState(() => clampRaiseAmount(minRaiseBound, minRaiseBound, player.chips));
+  // 输入框保留玩家正在输入的内容，真正提交时再收敛为 10 的倍数
+  const [raiseInput, setRaiseInput] = useState(() => String(minRaiseAmount));
   const [showRaiseSlider, setShowRaiseSlider] = useState(false);
+
+  const parsedRaise = Number(raiseInput);
+  const raiseAmount = raiseInput.trim() !== '' && Number.isFinite(parsedRaise)
+    ? clampRaiseAmount(parsedRaise, minRaiseAmount, maxRaiseAmount)
+    : minRaiseAmount;
 
   // 最小加注额或筹码变化（例如翻牌前后、上一轮下注后）时，把当前金额收敛回合法区间
   useEffect(() => {
-    setRaiseAmount(prev => clampRaiseAmount(prev, minRaiseBound, player.chips));
-  }, [minRaiseBound, player.chips]);
+    setRaiseInput(prev => {
+      const parsed = Number(prev);
+      if (prev.trim() === '' || !Number.isFinite(parsed)) return String(minRaiseAmount);
+      return String(clampRaiseAmount(parsed, minRaiseAmount, maxRaiseAmount));
+    });
+  }, [minRaiseAmount, maxRaiseAmount]);
 
   // 底池加注金额 = 跟注额 + 跟注后的底池（半池则取其中一半）
   const potAfterCall = potSize + callAmount;
   const quickAmounts = useMemo(() => [
-    { label: '最小', value: clampRaiseAmount(minRaiseBound, minRaiseBound, player.chips) },
-    { label: '1/2池', value: clampRaiseAmount(callAmount + potAfterCall / 2, minRaiseBound, player.chips) },
-    { label: '满池', value: clampRaiseAmount(callAmount + potAfterCall, minRaiseBound, player.chips) },
-    { label: 'All-in', value: player.chips },
-  ], [minRaiseBound, callAmount, potAfterCall, player.chips]);
+    { label: '最小', value: minRaiseAmount },
+    { label: '1/2池', value: clampRaiseAmount(callAmount + potAfterCall / 2, minRaiseAmount, maxRaiseAmount) },
+    { label: '满池', value: clampRaiseAmount(callAmount + potAfterCall, minRaiseAmount, maxRaiseAmount) },
+  ], [minRaiseAmount, maxRaiseAmount, callAmount, potAfterCall]);
 
   const handleAction = (action: ActionType) => {
     if (action === 'raise') {
-      setRaiseAmount(prev => clampRaiseAmount(prev, minRaiseBound, player.chips));
+      setRaiseInput(String(raiseAmount));
       setShowRaiseSlider(true);
     } else {
       onAction(action, action === 'call' ? callAmount : 0);
@@ -50,8 +75,16 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
   };
 
   const handleRaise = () => {
-    onAction('raise', clampRaiseAmount(raiseAmount, minRaiseBound, player.chips));
+    onAction('raise', raiseAmount);
     setShowRaiseSlider(false);
+  };
+
+  const adjustRaise = (delta: number) => {
+    setRaiseInput(String(clampRaiseAmount(raiseAmount + delta, minRaiseAmount, maxRaiseAmount)));
+  };
+
+  const commitRaiseInput = () => {
+    setRaiseInput(String(raiseAmount));
   };
 
   const canCheck = player.bet === maxBet;
@@ -157,26 +190,59 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
           >
-            {/* 加注滑块 */}
+            {/* 加注金额：加减控制 + 直接输入（10 的倍数） */}
             <div className="bg-background rounded-lg p-4 border border-white/10">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-sm text-text-muted">加注金额</span>
+                <span className="text-sm text-text-muted">加注金额（10 的倍数）</span>
                 <span className="text-2xl font-bold text-warning">${raiseAmount}</span>
               </div>
-              
-              <input
-                type="range"
-                min={minRaiseBound}
-                max={Math.max(player.chips, minRaiseBound)}
-                step={1}
-                value={raiseAmount}
-                onChange={(e) => setRaiseAmount(clampRaiseAmount(parseInt(e.target.value), minRaiseBound, player.chips))}
-                className="w-full h-2 bg-background-dark rounded-lg appearance-none cursor-pointer accent-warning"
-              />
-              
+
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => adjustRaise(-RAISE_AMOUNT_STEP)}
+                  disabled={raiseAmount <= minRaiseAmount}
+                  aria-label="减少加注金额"
+                  className="w-12 h-12 rounded-lg bg-background-dark border border-white/10 text-xl font-bold text-white hover:border-warning/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  −
+                </button>
+
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-warning font-bold">$</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={minRaiseAmount}
+                    max={maxRaiseAmount}
+                    step={RAISE_AMOUNT_STEP}
+                    value={raiseInput}
+                    onChange={(e) => setRaiseInput(e.target.value)}
+                    onBlur={commitRaiseInput}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitRaiseInput();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="w-40 pl-7 pr-3 py-3 rounded-lg bg-background-dark border border-white/10 text-center text-lg font-bold text-white focus:outline-none focus:border-warning"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => adjustRaise(RAISE_AMOUNT_STEP)}
+                  disabled={raiseAmount >= maxRaiseAmount}
+                  aria-label="增加加注金额"
+                  className="w-12 h-12 rounded-lg bg-background-dark border border-white/10 text-xl font-bold text-white hover:border-warning/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  +
+                </button>
+              </div>
+
               <div className="flex justify-between mt-2 text-xs text-text-muted">
-                <span>最小: ${minRaiseBound}</span>
-                <span>最大: ${player.chips}</span>
+                <span>最小: ${minRaiseAmount}</span>
+                <span>最大: ${maxRaiseAmount}</span>
               </div>
 
               {/* 快捷金额按钮 */}
@@ -185,7 +251,7 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
                   <button
                     type="button"
                     key={label}
-                    onClick={() => setRaiseAmount(value)}
+                    onClick={() => setRaiseInput(String(value))}
                     aria-pressed={raiseAmount === value}
                     className={`flex-1 px-2 py-2 rounded border text-xs transition-colors ${
                       raiseAmount === value
@@ -197,6 +263,17 @@ export function ActionPanel({ player, availableActions, minRaise, maxBet, potSiz
                     <span className="block text-[10px] opacity-80">${value}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRaiseSlider(false);
+                    onAction('all-in', 0);
+                  }}
+                  className="flex-1 px-2 py-2 rounded border border-purple-400/40 bg-purple-500/10 text-purple-300 hover:bg-purple-500/20 transition-colors text-xs font-semibold"
+                >
+                  <span className="block">All-in</span>
+                  <span className="block text-[10px] opacity-80">${player.chips}</span>
+                </button>
               </div>
             </div>
 
