@@ -12,24 +12,16 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({ onBack }: SettingsPageProps) {
-  const { initializeGame, gameState } = useGameStore();
+  const { initializeGame, config: savedConfig } = useGameStore();
   const [config, setConfig] = useState<GameConfig>(() => {
-    if (gameState) {
-      // 尝试从当前游戏状态恢复配置（盲注收敛到可选级别上）
-      const blindLevel = BLIND_LEVELS.find(level => level.bigBlind === gameState.bigBlind)
-        || { smallBlind: DEFAULT_CONFIG.smallBlind, bigBlind: DEFAULT_CONFIG.bigBlind };
-      return {
-        playerCount: gameState.players.length,
-        // 无法准确恢复初始筹码，因为游戏已经进行，这里使用默认值或者估算（取最大筹码？）
-        // 为避免混淆，还是使用默认值，用户如果想改会自己拖动
-        startingChips: DEFAULT_CONFIG.startingChips, 
-        smallBlind: blindLevel.smallBlind,
-        bigBlind: blindLevel.bigBlind,
-        // 尝试获取第一个AI的难度
-        aiDifficulty: gameState.players.find(p => p.type === 'ai')?.difficulty || DEFAULT_CONFIG.aiDifficulty
-      };
-    }
-    return DEFAULT_CONFIG;
+    // 盲注收敛到可选级别上，避免下拉出现不存在的值
+    const blindLevel = BLIND_LEVELS.find(level => level.bigBlind === savedConfig.bigBlind)
+      || { smallBlind: DEFAULT_CONFIG.smallBlind, bigBlind: DEFAULT_CONFIG.bigBlind };
+    return {
+      ...savedConfig,
+      smallBlind: blindLevel.smallBlind,
+      bigBlind: blindLevel.bigBlind
+    };
   });
   const [showConfirmClear, setShowConfirmClear] = useState(false);
 

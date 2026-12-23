@@ -21,6 +21,7 @@ export function GamePage({ onBack }: GamePageProps) {
   const [showGTOAssistant, setShowGTOAssistant] = useState(true);
   const [showQuickSettings, setShowQuickSettings] = useState(false);
   const [showdownDismissed, setShowdownDismissed] = useState(false);
+  const [isHandPaused, setIsHandPaused] = useState(false);
   const [aiThinkingPlayerId, setAiThinkingPlayerId] = useState<string | null>(null);
   const [localGameStarted, setLocalGameStarted] = useState(false);
   const processingRef = useRef(false);
@@ -223,7 +224,16 @@ export function GamePage({ onBack }: GamePageProps) {
 
   const availableActions = engine?.getAvailableActions(humanPlayer?.id || '') || [];
 
+  // 没有筹码的玩家不参与下一局：人类玩家出局或所有对手出局时，整局暂停
+  const opponentsWithChips = gameState.players.filter(p => p.type === 'ai' && p.chips > 0).length;
+  const humanHasChips = !!humanPlayer && humanPlayer.chips > 0;
+  const cannotStartNextHand = !humanHasChips || opponentsWithChips === 0;
+
   const handleContinue = () => {
+    if (cannotStartNextHand) {
+      setIsHandPaused(true);
+      return;
+    }
     processingRef.current = false; // 重置AI状态
     setAiThinkingPlayerId(null);
     setShowdownDismissed(false);
@@ -368,6 +378,31 @@ export function GamePage({ onBack }: GamePageProps) {
           onClose={() => setShowdownDismissed(true)}
           onNextHand={handleContinue}
         />
+      )}
+
+      {/* 没有筹码时暂停：人类出局或所有对手出局，等待玩家返回大厅重新开始 */}
+      {isHandPaused && (
+        <div className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center px-4">
+          <motion.div
+            initial={{ scale: 0.92, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full max-w-md bg-background-dark border border-white/10 rounded-2xl p-8 text-center shadow-2xl"
+          >
+            <div className="text-4xl mb-4">⏸️</div>
+            <h2 className="text-xl font-bold mb-2">本局已暂停</h2>
+            <p className="text-sm text-text-muted mb-6">
+              {humanHasChips
+                ? '所有对手都已没有筹码，本局暂停。'
+                : '你已经没有筹码，无法继续下一局。'}
+            </p>
+            <button
+              onClick={onBack}
+              className="px-6 py-3 bg-primary hover:bg-primary-600 rounded-xl font-semibold transition-colors"
+            >
+              返回大厅
+            </button>
+          </motion.div>
+        </div>
       )}
     </div>
   );

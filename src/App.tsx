@@ -8,12 +8,11 @@ type Page = 'home' | 'game' | 'analysis' | 'settings';
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>('home');
-  const { initializeGame, isGameStarted } = useGameStore();
+  const { initializeGame } = useGameStore();
 
   const handleStartGame = () => {
-    if (!isGameStarted) {
-      initializeGame();
-    }
+    // 每次开始游戏都重开一局，所有人筹码回到设置里的起始筹码
+    initializeGame();
     setCurrentPage('game');
   };
 

@@ -80,8 +80,8 @@ export class GameEngine {
     this.state.actionLog = [];
     
     const deck = shuffleDeck(createDeck());
-    
-    // 重置玩家状态
+
+    // 重置玩家状态：没有筹码的玩家本局不参与
     this.state.players.forEach(player => {
       player.cards = [];
       player.bet = 0;
@@ -89,11 +89,26 @@ export class GameEngine {
       player.hasActed = false;
     });
 
-    // 移动庄家位置
-    this.state.dealerIndex = (this.state.dealerIndex + 1) % this.state.players.length;
-    this.state.smallBlindIndex = (this.state.dealerIndex + 1) % this.state.players.length;
-    this.state.bigBlindIndex = (this.state.dealerIndex + 2) % this.state.players.length;
-    this.state.currentPlayerIndex = (this.state.dealerIndex + 3) % this.state.players.length;
+    const eligibleCount = this.state.players.filter(player => player.chips > 0).length;
+    if (eligibleCount < 2) {
+      // 不足两人有筹码，本局无法开始，保持暂停等待玩家重新开局
+      console.warn('[GameEngine] Not enough players with chips, hand paused');
+      this.state.players.forEach(player => {
+        player.isDealer = false;
+        player.isSmallBlind = false;
+        player.isBigBlind = false;
+      });
+      return;
+    }
+
+    // 移动庄家与盲注位置（没有筹码的座位直接跳过）
+    this.state.dealerIndex = this.findNextSeatWithChips(this.state.dealerIndex);
+    this.state.smallBlindIndex = this.findNextSeatWithChips(this.state.dealerIndex);
+    this.state.bigBlindIndex = this.findNextSeatWithChips(this.state.smallBlindIndex);
+    const firstToActIndex = this.findNextSeatWithChips(this.state.bigBlindIndex);
+    this.state.currentPlayerIndex = firstToActIndex === -1
+      ? this.state.bigBlindIndex
+      : firstToActIndex;
 
     console.log('[GameEngine] Positions:', {
       dealer: this.state.dealerIndex,
@@ -136,7 +151,17 @@ export class GameEngine {
     this.state.phase = 'preflop';
     this.state.pots = [{ amount: 0, eligiblePlayers: this.state.players.filter(p => p.status !== 'out').map(p => p.id) }];
     this.state.showdownResults = undefined; // 清除上一局的结算结果
-    
+
+    // 盲注直接把玩家压成全下、或只剩一名玩家还能行动且已无需跟注时，
+    // 不再等待任何玩家（尤其是没有筹码的玩家），直接补齐公共牌进入摊牌
+    const actionablePlayers = this.getActionablePlayers();
+    if (
+      actionablePlayers.length === 0
+      || (actionablePlayers.length === 1 && actionablePlayers[0].bet >= this.getMaxBet())
+    ) {
+      this.runOutBoardToShowdown();
+    }
+
     console.log('[GameEngine] Hand started, current player index:', this.state.currentPlayerIndex);
     console.log('[GameEngine] Current player:', this.state.players[this.state.currentPlayerIndex]?.name);
   }
@@ -181,6 +206,16 @@ export class GameEngine {
       console.error('[GameEngine] Not current player:', {
         playerId: player.id,
         currentPlayerId: currentPlayer?.id
+      });
+      return false;
+    }
+
+    // 没有筹码（已全下）或已弃牌 / 出局的玩家不允许再行动
+    if (!this.canPlayerAct(player)) {
+      console.error('[GameEngine] Player cannot act now:', {
+        playerId: player.id,
+        status: player.status,
+        chips: player.chips
       });
       return false;
     }
@@ -320,21 +355,48 @@ export class GameEngine {
     return true;
   }
 
+  // 玩家是否还能行动：没有筹码（全下/出局）、已弃牌的玩家都不参与行动
+  private canPlayerAct(player: Player): boolean {
+    return (player.status === 'active' || player.status === 'waiting') && player.chips > 0;
+  }
+
+  // 当前还能行动的玩家
+  private getActionablePlayers(): Player[] {
+    return this.state.players.filter(player => this.canPlayerAct(player));
+  }
+
+  // 从指定座位顺时针找到下一个还有筹码的玩家，找不到返回 -1
+  private findNextSeatWithChips(fromIndex: number): number {
+    const total = this.state.players.length;
+    for (let offset = 1; offset <= total; offset++) {
+      const index = (fromIndex + offset) % total;
+      if (this.state.players[index].chips > 0) return index;
+    }
+    return -1;
+  }
+
+  // 从指定座位顺时针找到下一个还能行动的玩家，找不到返回 -1
+  private findNextActionableIndex(fromIndex: number): number {
+    const total = this.state.players.length;
+    for (let offset = 1; offset <= total; offset++) {
+      const index = (fromIndex + offset) % total;
+      if (this.canPlayerAct(this.state.players[index])) return index;
+    }
+    return -1;
+  }
+
   // 移动到下一个玩家
   private moveToNextPlayer(): void {
     console.log('[GameEngine] moveToNextPlayer called');
-    
-    // 能行动的玩家（不含 all-in）
-    const activePlayers = this.state.players.filter(p => 
-      p.status === 'active' || p.status === 'waiting'
-    );
-    
+
     // 还在手牌中的玩家（含 all-in）
     const playersInHand = this.state.players.filter(p =>
       p.status !== 'folded' && p.status !== 'out'
     );
+    // 还能行动的玩家（不含 all-in / 没有筹码的玩家）
+    const actionablePlayers = this.getActionablePlayers();
 
-    console.log('[GameEngine] Active players:', activePlayers.length, 'Players in hand:', playersInHand.length);
+    console.log('[GameEngine] Actionable players:', actionablePlayers.length, 'Players in hand:', playersInHand.length);
 
     // 只剩一个人在手牌中（其他人都弃牌了），直接获胜
     if (playersInHand.length <= 1) {
@@ -343,56 +405,71 @@ export class GameEngine {
       this.showdown();
       return;
     }
-    
-    // 没有能行动的玩家（都 all-in 了或只剩1个能行动），推进阶段
-    if (activePlayers.length <= 1) {
-      // 检查当前轮是否完成
-      if (activePlayers.length === 0 || this.isRoundComplete()) {
-        console.log('[GameEngine] No actionable players left, advancing phase');
-        this.advancePhase();
+
+    // 只剩一名能行动的玩家：只有还需要补齐跟注时才给他行动机会，
+    // 否则下注已结束（其余对手都已全下），直接跑完公共牌
+    if (actionablePlayers.length === 1) {
+      const lonePlayer = actionablePlayers[0];
+      if (lonePlayer.bet < this.getMaxBet()) {
+        this.state.currentPlayerIndex = this.state.players.indexOf(lonePlayer);
         return;
       }
-    }
-
-    // 特殊情况：如果所有留在手牌中的玩家都已经all-in，直接发完所有牌并摊牌
-    const allInOrFolded = playersInHand.every(p => p.status === 'all-in');
-    if (allInOrFolded && playersInHand.length > 1) {
-      console.log('[GameEngine] All remaining players are all-in, fast-forwarding to showdown');
-      // 快进发完所有公共牌
-      while (this.state.phase !== 'showdown') {
-        this.advancePhase();
-      }
+      console.log('[GameEngine] Only one actionable player and no call needed, running out board');
+      this.advanceStreet();
       return;
     }
 
-    // 如果当前轮完成，推进到下一阶段
+    // 没有能行动的玩家（全部 all-in）：不再等待没有筹码的玩家，补齐公共牌并摊牌
+    if (actionablePlayers.length === 0) {
+      console.log('[GameEngine] No actionable players left, running out board');
+      this.runOutBoardToShowdown();
+      return;
+    }
+
+    // 本轮下注结束，进入下一条街
     if (this.isRoundComplete()) {
       console.log('[GameEngine] Round complete, advancing phase');
-      this.advancePhase();
+      this.advanceStreet();
       return;
     }
 
-    // 找到下一个活跃玩家
-    let nextIndex = (this.state.currentPlayerIndex + 1) % this.state.players.length;
-    let attempts = 0;
-    while (
-      this.state.players[nextIndex].status !== 'active' && 
-      this.state.players[nextIndex].status !== 'waiting' &&
-      attempts < this.state.players.length
-    ) {
-      nextIndex = (nextIndex + 1) % this.state.players.length;
-      attempts++;
-    }
+    // 找到下一个能行动的玩家（跳过全下 / 没有筹码的玩家）
+    const nextIndex = this.findNextActionableIndex(this.state.currentPlayerIndex);
 
-    // 如果找不到活跃玩家，推进阶段
-    if (attempts >= this.state.players.length) {
-      console.warn('[GameEngine] No active player found, advancing phase');
-      this.advancePhase();
+    // 如果找不到能行动的玩家，直接跑完公共牌
+    if (nextIndex === -1) {
+      console.warn('[GameEngine] No actionable player found, running out board');
+      this.runOutBoardToShowdown();
       return;
     }
 
     this.state.currentPlayerIndex = nextIndex;
     console.log('[GameEngine] Next player:', this.state.players[nextIndex].name, 'index:', nextIndex);
+  }
+
+  // 推进到下一条街；如果新街道已经没有人能继续下注，直接跑完剩余公共牌
+  private advanceStreet(): void {
+    this.advancePhase();
+
+    if (this.state.phase === 'showdown') return;
+
+    if (this.getActionablePlayers().length <= 1) {
+      this.runOutBoardToShowdown();
+    }
+  }
+
+  // 无人可继续行动（全部 all-in 或只剩一名玩家）时，补齐剩余公共牌并摊牌
+  private runOutBoardToShowdown(): void {
+    let guard = 0;
+    while (this.state.phase !== 'showdown' && guard < 5) {
+      this.advancePhase();
+      guard++;
+    }
+
+    if (this.state.phase !== 'showdown') {
+      this.state.phase = 'showdown';
+      this.showdown();
+    }
   }
 
   // 检查当前轮是否完成
@@ -415,34 +492,24 @@ export class GameEngine {
 
   // 推进游戏阶段
   private advancePhase(): void {
+    // 检查是否只剩一个活跃玩家（其他人都弃牌了）
+    const playersInHand = this.state.players.filter(p =>
+      p.status !== 'folded' && p.status !== 'out'
+    );
+
+    if (playersInHand.length === 1) {
+      // 只剩一个玩家，直接摊牌结算（写入结果，前端才能进入结算展示）
+      // 底注由 showdown 内部统一收集，避免重复计入底池
+      this.state.phase = 'showdown';
+      this.showdown();
+      return;
+    }
+
     // 先收集当前轮的下注到底池
     this.collectPot();
     
     // 重置加注计数
     this.raiseCountThisRound = 0;
-
-    // 检查是否只剩一个活跃玩家（其他人都弃牌了）
-    const activePlayers = this.state.players.filter(p => 
-      p.status !== 'folded' && p.status !== 'out'
-    );
-
-    if (activePlayers.length === 1) {
-      // 只剩一个玩家，直接获胜
-      this.state.phase = 'showdown';
-      const winner = activePlayers[0];
-      const totalPot = this.state.pots.reduce((sum, pot) => sum + pot.amount, 0);
-      winner.chips += totalPot;
-      this.state.pots = [{ amount: 0, eligiblePlayers: [] }];
-      
-      // 重置所有玩家状态为 waiting
-      this.state.players.forEach(player => {
-        if (player.status !== 'out') {
-          player.status = 'waiting';
-        }
-      });
-      
-      return;
-    }
 
     // 重置玩家下注和行动状态
     this.state.players.forEach(player => {
@@ -473,26 +540,18 @@ export class GameEngine {
         return; // showdown后不需要设置下一个玩家
     }
 
-    // 重置当前玩家为庄家后第一个活跃玩家
-    let nextPlayerIndex = (this.state.dealerIndex + 1) % this.state.players.length;
-    let attempts = 0;
-    while (
-      this.state.players[nextPlayerIndex].status !== 'active' &&
-      attempts < this.state.players.length
-    ) {
-      nextPlayerIndex = (nextPlayerIndex + 1) % this.state.players.length;
-      attempts++;
-    }
+    this.state.minRaise = this.state.bigBlind;
+    this.state.lastRaise = 0;
 
-    // 如果找不到活跃玩家，说明游戏已结束，保持当前索引
-    if (attempts >= this.state.players.length) {
-      console.warn('No active players found after phase advance');
+    // 重置当前玩家为庄家后第一个还能行动的玩家（跳过全下 / 没有筹码的玩家）
+    const nextPlayerIndex = this.findNextActionableIndex(this.state.dealerIndex);
+    if (nextPlayerIndex === -1) {
+      // 没有能行动的玩家时保持索引不变，由调用方继续跑完公共牌
+      console.warn('[GameEngine] No actionable player found after phase advance');
       return;
     }
 
     this.state.currentPlayerIndex = nextPlayerIndex;
-    this.state.minRaise = this.state.bigBlind;
-    this.state.lastRaise = 0;
   }
 
   // 发翻牌
